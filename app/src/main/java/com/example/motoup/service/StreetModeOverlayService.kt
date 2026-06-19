@@ -1,0 +1,565 @@
+package com.example.motoup.service
+
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.GradientDrawable
+import android.os.Build
+import android.os.IBinder
+import android.provider.Settings
+import android.text.InputType
+import android.view.Gravity
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.view.inputmethod.InputMethodManager
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.TextView
+import android.widget.Toast
+import androidx.core.app.NotificationCompat
+import com.example.motoup.R
+import com.example.motoup.dao.CategoryDao
+import com.example.motoup.dao.TransactionDao
+import com.example.motoup.database.MotoUpDatabase
+import com.example.motoup.model.CategoryEntity
+import com.example.motoup.model.TransactionEntity
+import com.example.motoup.model.TransactionType
+import com.example.motoup.ui.format.formatMoney
+import com.example.motoup.ui.format.parseMoneyToCents
+import java.util.Calendar
+import kotlin.math.roundToInt
+
+class StreetModeOverlayService : Service() {
+    private lateinit var windowManager: WindowManager
+    private var bubbleView: View? = null
+    private var formView: View? = null
+    private var bubbleX: Int? = null
+    private var bubbleY: Int? = null
+    private var isShuttingDown = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        startForeground(NOTIFICATION_ID, buildNotification())
+        if (Settings.canDrawOverlays(this)) {
+            showBubble()
+        } else {
+            stopSelf()
+        }
+    }
+
+    override fun onDestroy() {
+        isShuttingDown = true
+        removeForm()
+        removeBubble()
+        super.onDestroy()
+    }
+
+    private fun showBubble() {
+        if (bubbleView != null) return
+        val colors = streetColors()
+        val button = Button(this).apply {
+            text = "+"
+            textSize = 24f
+            setTextColor(Color.WHITE)
+            alpha = 0.78f
+            minWidth = 0
+            minHeight = 0
+            includeFontPadding = false
+            background = GradientDrawable().apply {
+                shape = GradientDrawable.OVAL
+                setColor(colors.primary)
+            }
+        }
+        val params = overlayParams(width = dp(56), height = dp(56)).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = bubbleX ?: (resources.displayMetrics.widthPixels - dp(72))
+            y = bubbleY ?: dp(220)
+            flags = overlayFlags(focusable = false)
+        }
+        var initialX = 0
+        var initialY = 0
+        var initialTouchX = 0f
+        var initialTouchY = 0f
+        var moved = false
+        button.setOnTouchListener { _, event ->
+            when (event.action) {
+                MotionEvent.ACTION_DOWN -> {
+                    initialX = params.x
+                    initialY = params.y
+                    initialTouchX = event.rawX
+                    initialTouchY = event.rawY
+                    moved = false
+                    button.alpha = 1f
+                    true
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    val dx = (event.rawX - initialTouchX).toInt()
+                    val dy = (event.rawY - initialTouchY).toInt()
+                    if (kotlin.math.abs(dx) > 8 || kotlin.math.abs(dy) > 8) moved = true
+                    params.x = initialX + dx
+                    params.y = initialY + dy
+                    bubbleX = params.x
+                    bubbleY = params.y
+                    runCatching {
+                        windowManager.updateViewLayout(button, params)
+                    }.onFailure {
+                        stopSelf()
+                    }
+                    true
+                }
+                MotionEvent.ACTION_UP -> {
+                    if (!moved) showForm()
+                    button.alpha = 0.78f
+                    true
+                }
+                else -> false
+            }
+        }
+        if (addOverlayView(button, params)) {
+            bubbleView = button
+        }
+    }
+
+    private fun showForm() {
+        if (formView != null) return
+        removeBubble()
+        val colors = streetColors()
+        var selectedPayment = "Dinheiro"
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(12))
+            alpha = 0f
+            background = roundedDrawable(colors.card, dp(22), colors.border, 1)
+        }
+        val title = TextView(this).apply {
+            text = "Nova Corrida"
+            textSize = 20f
+            setTextColor(colors.textPrimary)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val amountInput = EditText(this).apply {
+            hint = "R$ 12,90"
+            textSize = 26f
+            setTextColor(colors.textPrimary)
+            setHintTextColor(colors.textSecondary)
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            setSingleLine(true)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = roundedDrawable(colors.cardSecondary, dp(14), colors.border, 1)
+        }
+        val goalStats = buildGoalStatsView(colors)
+        val paymentLabel = TextView(this).apply {
+            text = "Forma de pagamento"
+            textSize = 13f
+            setTextColor(colors.textSecondary)
+        }
+        val chipRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val chips = mutableListOf<TextView>()
+        fun updateChips() {
+            chips.forEach { chip ->
+                val selected = chip.text.toString() == selectedPayment
+                chip.setTextColor(if (selected) colors.onPrimary else colors.textSecondary)
+                chip.background = roundedDrawable(
+                    color = if (selected) colors.primary else colors.cardSecondary,
+                    radius = dp(18),
+                    strokeColor = if (selected) colors.primary else colors.border,
+                    strokeWidth = 1,
+                )
+            }
+        }
+        listOf("Dinheiro", "Pix", "Cartao", "Outro").forEach { option ->
+            val chip = TextView(this).apply {
+                text = option
+                textSize = 13f
+                gravity = Gravity.CENTER
+                setPadding(dp(10), dp(7), dp(10), dp(7))
+                setOnClickListener {
+                    selectedPayment = option
+                    updateChips()
+                }
+            }
+            chips += chip
+            chipRow.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).withMargins(end = dp(6)))
+        }
+        updateChips()
+        val saveButton = Button(this).apply {
+            text = "Salvar"
+            textSize = 16f
+            setTextColor(colors.onPrimary)
+            background = roundedDrawable(colors.primary, dp(16))
+        }
+        val closeButton = TextView(this).apply {
+            text = "Fechar"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(colors.textSecondary)
+            setPadding(dp(8), dp(10), dp(8), dp(6))
+        }
+
+        container.addView(title, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        container.addView(amountInput, dp(58).withTopMargin(dp(12)))
+        goalStats?.let { container.addView(it, matchWidthWrapContentWithTopMargin(dp(10))) }
+        container.addView(paymentLabel, LinearLayout.LayoutParams.WRAP_CONTENT.withTopMargin(dp(12)))
+        container.addView(chipRow, LinearLayout.LayoutParams.WRAP_CONTENT.withTopMargin(dp(6)))
+        container.addView(saveButton, dp(52).withTopMargin(dp(14)))
+        container.addView(closeButton, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+
+        saveButton.setOnClickListener {
+            val cents = parseMoneyToCents(amountInput.text.toString())
+            if (cents == null) {
+                Toast.makeText(this, "Informe um valor valido", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            saveStreetIncome(cents, selectedPayment)
+            Toast.makeText(this, "Entrada registrada", Toast.LENGTH_SHORT).show()
+            hideKeyboard(amountInput)
+            refreshGoalStats(goalStats, colors)
+            removeForm(animated = true)
+        }
+        closeButton.setOnClickListener {
+            hideKeyboard(amountInput)
+            removeForm(animated = true)
+        }
+
+        val params = overlayParams(width = dp(292), height = WindowManager.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = resources.displayMetrics.widthPixels - dp(310)
+            y = dp(180)
+            flags = overlayFlags(focusable = true)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        if (!addOverlayView(container, params)) {
+            showBubble()
+            return
+        }
+        formView = container
+        container.animate().alpha(1f).setDuration(140L).start()
+        amountInput.post {
+            amountInput.requestFocus()
+            (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager)
+                .showSoftInput(amountInput, InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun saveStreetIncome(amountCents: Long, payment: String) {
+        val db = MotoUpDatabase(applicationContext).writableDatabase
+        db.beginTransaction()
+        try {
+            val categoryDao = CategoryDao(db)
+            val category = categoryDao.getByType(TransactionType.INCOME)
+                .firstOrNull { it.name.equals("Corrida", ignoreCase = true) }
+                ?: run {
+                    categoryDao.insert(CategoryEntity(name = "Corrida", type = TransactionType.INCOME))
+                    categoryDao.getByType(TransactionType.INCOME).first { it.name.equals("Corrida", ignoreCase = true) }
+                }
+            TransactionDao(db).insert(
+                TransactionEntity(
+                    type = TransactionType.INCOME,
+                    categoryId = category.id,
+                    categoryName = category.name,
+                    amountCents = amountCents,
+                    description = "Corrida - $payment",
+                    createdAtMillis = System.currentTimeMillis(),
+                    countsForDailyGoal = true,
+                )
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+            db.close()
+        }
+    }
+
+    private fun buildGoalStatsView(colors: StreetColors): LinearLayout? {
+        val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
+        val showProgressBar = prefs.getBoolean("street_mode_show_goal_progress_bar", true)
+        val showGoalValue = prefs.getBoolean("street_mode_show_goal_value", true)
+        if (!showProgressBar && !showGoalValue) return null
+
+        val stats = loadDailyGoalStats() ?: return null
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            tag = GoalStatsTag
+        }
+
+        if (showProgressBar) {
+            container.addView(goalProgressSection(colors, stats), matchWidthWrapContentWithTopMargin(0))
+        }
+
+        if (showGoalValue) {
+            val topMargin = if (showProgressBar) dp(6) else 0
+            container.addView(goalValueText(colors, stats), matchWidthWrapContentWithTopMargin(topMargin))
+        }
+
+        return container
+    }
+
+    private fun refreshGoalStats(statsView: LinearLayout?, colors: StreetColors) {
+        val view = statsView ?: return
+        val parent = view.parent as? LinearLayout ?: return
+        val index = parent.indexOfChild(view)
+        if (index < 0) return
+        val updated = buildGoalStatsView(colors)
+        parent.removeView(view)
+        updated?.let {
+            parent.addView(it, index, matchWidthWrapContentWithTopMargin(dp(10)))
+        }
+    }
+
+    private fun goalValueText(colors: StreetColors, stats: DailyGoalStats): TextView =
+        TextView(this).apply {
+            text = "${formatMoney(stats.todayIncomeCents)} de ${formatMoney(stats.targetCents)}"
+            textSize = 13f
+            setTextColor(colors.textSecondary)
+        }
+
+    private fun goalProgressSection(colors: StreetColors, stats: DailyGoalStats): LinearLayout {
+        val progress = stats.progress.coerceIn(0f, 1f)
+        val percentage = (progress * 100).roundToInt()
+        val section = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+        }
+        val label = TextView(this).apply {
+            text = "Meta do dia"
+            textSize = 13f
+            setTextColor(colors.textSecondary)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val track = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            background = roundedDrawable(colors.cardSecondary, dp(999), colors.border, 1)
+        }
+        val fill = View(this).apply {
+            background = roundedDrawable(colors.primary, dp(999))
+        }
+        val empty = View(this)
+        val percentageText = TextView(this).apply {
+            text = "$percentage%"
+            textSize = 13f
+            gravity = Gravity.END
+            setTextColor(colors.textSecondary)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(dp(8), 0, 0, 0)
+        }
+        track.addView(fill, LinearLayout.LayoutParams(0, dp(8), progress))
+        track.addView(empty, LinearLayout.LayoutParams(0, dp(8), 1f - progress))
+        row.addView(track, LinearLayout.LayoutParams(0, dp(8), 1f))
+        row.addView(percentageText, LinearLayout.LayoutParams(dp(44), LinearLayout.LayoutParams.WRAP_CONTENT).withMargins())
+        section.addView(label, matchWidthWrapContentWithTopMargin(0))
+        section.addView(row, matchWidthWrapContentWithTopMargin(dp(6)))
+        return section
+    }
+
+    private fun loadDailyGoalStats(): DailyGoalStats? {
+        val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
+        val dailyGoalEnabled = prefs.getBoolean("daily_goal_enabled", true)
+        val targetCents = prefs.getLong("daily_goal_cents", 0L)
+        if (!dailyGoalEnabled || targetCents <= 0L) return null
+
+        val start = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val end = (start.clone() as Calendar).apply { add(Calendar.DAY_OF_YEAR, 1) }
+        val db = MotoUpDatabase(applicationContext).writableDatabase
+        return try {
+            val todayIncomeCents = TransactionDao(db).getIncomeBetween(
+                startMillis = start.timeInMillis,
+                endMillis = end.timeInMillis,
+                onlyDailyGoal = false,
+            )
+            DailyGoalStats(
+                todayIncomeCents = todayIncomeCents,
+                targetCents = targetCents,
+                progress = todayIncomeCents.toFloat() / targetCents.toFloat(),
+            )
+        } finally {
+            db.close()
+        }
+    }
+
+    private fun overlayParams(width: Int, height: Int): WindowManager.LayoutParams =
+        WindowManager.LayoutParams(
+            width,
+            height,
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            } else {
+                @Suppress("DEPRECATION")
+                WindowManager.LayoutParams.TYPE_PHONE
+            },
+            overlayFlags(focusable = false),
+            PixelFormat.TRANSLUCENT,
+        )
+
+    private fun addOverlayView(view: View, params: WindowManager.LayoutParams): Boolean {
+        if (!Settings.canDrawOverlays(this)) {
+            stopSelf()
+            return false
+        }
+        return runCatching {
+            windowManager.addView(view, params)
+        }.onFailure {
+            Toast.makeText(this, "Permissao de sobreposicao nao permitida", Toast.LENGTH_SHORT).show()
+            stopSelf()
+        }.isSuccess
+    }
+
+    private fun overlayFlags(focusable: Boolean): Int =
+        if (focusable) {
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        } else {
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        }
+
+    private fun buildNotification(): android.app.Notification {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(CHANNEL_ID, "Modo Rua", NotificationManager.IMPORTANCE_LOW)
+            getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+        }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_home_dashboard)
+            .setContentTitle("MotoUp Modo Rua")
+            .setContentText("Botao rapido de corrida ativo")
+            .setOngoing(true)
+            .build()
+    }
+
+    private fun removeBubble() {
+        bubbleView?.let { runCatching { windowManager.removeView(it) } }
+        bubbleView = null
+    }
+
+    private fun removeForm(animated: Boolean = false) {
+        val view = formView ?: return
+        formView = null
+        if (animated) {
+            view.animate()
+                .alpha(0f)
+                .setDuration(120L)
+                .withEndAction {
+                    runCatching { windowManager.removeView(view) }
+                    if (!isShuttingDown) showBubble()
+                }
+                .start()
+            return
+        }
+        runCatching { windowManager.removeView(view) }
+        if (!isShuttingDown) showBubble()
+    }
+
+    private fun hideKeyboard(view: View) {
+        (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    private fun roundedDrawable(color: Int, radius: Int, strokeColor: Int? = null, strokeWidth: Int = 0): GradientDrawable =
+        GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = radius.toFloat()
+            setColor(color)
+            if (strokeColor != null && strokeWidth > 0) setStroke(strokeWidth, strokeColor)
+        }
+
+    private fun LinearLayout.LayoutParams.withMargins(end: Int = 0): LinearLayout.LayoutParams =
+        apply { setMargins(0, 0, end, 0) }
+
+    private fun Int.withTopMargin(top: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, this).apply { setMargins(0, top, 0, 0) }
+
+    private fun matchWidthWrapContentWithTopMargin(top: Int): LinearLayout.LayoutParams =
+        LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(0, top, 0, 0) }
+
+    private fun streetColors(): StreetColors {
+        val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
+        return when (prefs.getString("theme_mode", "DARK")) {
+            "LIGHT" -> StreetColors(
+                card = Color.rgb(255, 255, 255),
+                cardSecondary = Color.rgb(241, 245, 249),
+                primary = Color.rgb(37, 99, 235),
+                textPrimary = Color.rgb(17, 24, 39),
+                textSecondary = Color.rgb(75, 85, 99),
+                border = Color.rgb(203, 213, 225),
+                onPrimary = Color.WHITE,
+            )
+            "MOTOUP" -> StreetColors(
+                card = Color.rgb(39, 39, 42),
+                cardSecondary = Color.rgb(63, 63, 70),
+                primary = Color.rgb(249, 115, 22),
+                textPrimary = Color.rgb(250, 250, 250),
+                textSecondary = Color.rgb(212, 212, 216),
+                border = Color.rgb(82, 82, 91),
+                onPrimary = Color.WHITE,
+            )
+            else -> StreetColors(
+                card = Color.rgb(30, 30, 30),
+                cardSecondary = Color.rgb(37, 37, 37),
+                primary = Color.rgb(245, 158, 11),
+                textPrimary = Color.WHITE,
+                textSecondary = Color.rgb(209, 213, 219),
+                border = Color.rgb(55, 65, 81),
+                onPrimary = Color.rgb(26, 18, 0),
+            )
+        }
+    }
+
+    private data class StreetColors(
+        val card: Int,
+        val cardSecondary: Int,
+        val primary: Int,
+        val textPrimary: Int,
+        val textSecondary: Int,
+        val border: Int,
+        val onPrimary: Int,
+    )
+
+    private data class DailyGoalStats(
+        val todayIncomeCents: Long,
+        val targetCents: Long,
+        val progress: Float,
+    )
+
+    private object GoalStatsTag
+
+    companion object {
+        private const val CHANNEL_ID = "street_mode"
+        private const val NOTIFICATION_ID = 42
+
+        fun start(context: Context) {
+            if (!Settings.canDrawOverlays(context)) return
+            val intent = Intent(context, StreetModeOverlayService::class.java)
+            runCatching {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            }
+        }
+
+        fun stop(context: Context) {
+            runCatching { context.stopService(Intent(context, StreetModeOverlayService::class.java)) }
+        }
+    }
+}

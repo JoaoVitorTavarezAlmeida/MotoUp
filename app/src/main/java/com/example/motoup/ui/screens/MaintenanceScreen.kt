@@ -43,7 +43,7 @@ import com.example.motoup.model.MaintenanceCare
 import com.example.motoup.model.MaintenanceHistoryItem
 import com.example.motoup.model.MaintenanceRecord
 import com.example.motoup.model.MotorcycleSummary
-import com.example.motoup.model.ReportPeriod
+import com.example.motoup.model.PeriodFilter
 import com.example.motoup.ui.components.CompactInfoRow
 import com.example.motoup.ui.components.EditDeleteActions
 import com.example.motoup.ui.components.EmptyState
@@ -93,8 +93,8 @@ fun MaintenanceScreen(
     onDeleteFuel: (Long, Boolean) -> Unit,
     onDeleteMaintenance: (Long, Boolean) -> Unit,
     onShowUndo: (String) -> Unit,
-    reportPeriod: ReportPeriod,
-    onReportPeriodChange: (ReportPeriod) -> Unit,
+    reportPeriod: PeriodFilter,
+    onReportPeriodChange: (PeriodFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var mode by remember { mutableStateOf<MaintenanceMode>(MaintenanceMode.Overview) }

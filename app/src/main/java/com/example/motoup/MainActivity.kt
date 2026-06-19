@@ -37,7 +37,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModelProvider
 import com.example.motoup.model.AppNotificationType
-import com.example.motoup.model.ReportPeriod
+import com.example.motoup.model.PeriodFilter
 import com.example.motoup.model.TransactionType
 import com.example.motoup.service.StreetModeOverlayService
 import com.example.motoup.ui.screens.CategoriesScreen
@@ -107,8 +107,8 @@ fun MotoUpApp(
         viewModel.refreshFinancialData(preferences)
     }
 
-    fun setReportPeriod(period: ReportPeriod) {
-        val updated = preferences.copy(reportPeriod = period)
+    fun setReportPeriod(period: PeriodFilter) {
+        val updated = preferences.copy(periodFilter = period)
         preferencesViewModel.savePreferences(updated)
         viewModel.refreshFinancialData(updated)
         maintenanceViewModel.refresh()
@@ -356,6 +356,7 @@ fun MotoUpApp(
             } else if (showPreferences) {
                 PreferencesScreen(
                     preferences = preferences,
+                    categories = uiState.categories,
                     overlayPermissionGranted = Settings.canDrawOverlays(context),
                     onRequestOverlayPermission = ::handleOverlayPermissionClick,
                     onSave = { updated ->
@@ -385,6 +386,8 @@ fun MotoUpApp(
                     type = transactionType,
                     categories = uiState.categories,
                     transaction = existing,
+                    quickAmountButtons = preferences.quickAmountButtons,
+                    showQuickAmountButtons = preferences.quickButtonsShowInApp,
                         onSave = { category, amountCents, description, countsForDailyGoal ->
                         viewModel.saveTransaction(
                             existingId = activeForm.transactionId,
@@ -418,7 +421,7 @@ fun MotoUpApp(
                         onToggleStreetMode = ::setStreetModeEnabled,
                         isRefreshing = isHomeRefreshing,
                         onRefresh = ::refreshHomeFromGesture,
-                        reportPeriod = uiState.reportPeriod,
+                        reportPeriod = uiState.periodFilter,
                         onReportPeriodChange = ::setReportPeriod,
                         modifier = contentModifier,
                     )
@@ -442,7 +445,7 @@ fun MotoUpApp(
                                 reference = it.toString(),
                             )
                         },
-                        reportPeriod = uiState.reportPeriod,
+                        reportPeriod = uiState.periodFilter,
                         onReportPeriodChange = ::setReportPeriod,
                         modifier = contentModifier,
                     )
@@ -476,7 +479,7 @@ fun MotoUpApp(
                                 title = message,
                             )
                         },
-                        reportPeriod = maintenanceState.reportPeriod,
+                        reportPeriod = maintenanceState.periodFilter,
                         onReportPeriodChange = ::setReportPeriod,
                         modifier = contentModifier,
                     )
@@ -592,7 +595,8 @@ fun MotoUpApp(
                     AppDestination.SUMMARY -> SummaryScreen(
                         summary = uiState.summary,
                         categoryTotals = uiState.categoryTotals,
-                        reportPeriod = uiState.reportPeriod,
+                        transactions = uiState.transactions,
+                        reportPeriod = uiState.periodFilter,
                         onReportPeriodChange = ::setReportPeriod,
                         modifier = contentModifier,
                     )

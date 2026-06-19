@@ -11,9 +11,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -31,7 +32,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.text.KeyboardOptions
 import com.example.motoup.model.CategoryEntity
 import com.example.motoup.model.TransactionType
 import com.example.motoup.ui.components.EmptyState
@@ -63,29 +63,18 @@ fun CategoriesScreen(
         showForm = false
     }
 
-    BackHandler(enabled = showForm) {
-        showDiscardDialog = true
-    }
+    BackHandler(enabled = showForm) { showDiscardDialog = true }
 
     if (showDiscardDialog) {
         AlertDialog(
             onDismissRequest = { showDiscardDialog = false },
-            title = { Text("Descartar alterações?") },
-            text = { Text("Os dados digitados ainda não foram salvos.") },
+            title = { Text("Descartar alteracoes?") },
+            text = { Text("Os dados digitados ainda nao foram salvos.") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        showDiscardDialog = false
-                        clearForm()
-                    },
-                ) {
-                    Text("Descartar")
-                }
+                TextButton(onClick = { showDiscardDialog = false; clearForm() }) { Text("Descartar") }
             },
             dismissButton = {
-                TextButton(onClick = { showDiscardDialog = false }) {
-                    Text("Cancelar")
-                }
+                TextButton(onClick = { showDiscardDialog = false }) { Text("Cancelar") }
             },
         )
     }
@@ -95,132 +84,106 @@ fun CategoriesScreen(
             onDismissRequest = { categoryToDelete = null },
             title = { Text("Tem certeza que deseja excluir?") },
             confirmButton = {
-                TextButton(
-                    onClick = {
-                        onDelete(category.id)
-                        categoryToDelete = null
-                    },
-                ) {
+                TextButton(onClick = { onDelete(category.id); categoryToDelete = null }) {
                     Text("Excluir", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { categoryToDelete = null }) {
-                    Text("Cancelar")
-                }
+                TextButton(onClick = { categoryToDelete = null }) { Text("Cancelar") }
             },
         )
     }
 
-    Column(
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ScreenTitle("Categorias", "Organize entradas e saídas")
+        item { ScreenTitle("Categorias", "Organize entradas e saidas") }
 
         if (showForm) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                colors = CardDefaults.cardColors(containerColor = appColors.cardSecondary),
-                border = BorderStroke(1.dp, appColors.border),
-                shape = MaterialTheme.shapes.extraLarge,
-            ) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (editingId == null) "Nova categoria" else "Editar categoria", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = { name = it },
-                        label = { Text("Nome da categoria") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(
-                            keyboardType = KeyboardType.Text,
-                            imeAction = ImeAction.Done,
-                        ),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        TransactionType.entries.forEach { option ->
-                            MotoUpSelectableChip(
-                                text = option.label,
-                                selected = type == option,
-                                onClick = { type = option },
-                            )
+            item {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = appColors.cardSecondary),
+                    border = BorderStroke(1.dp, appColors.border),
+                    shape = MaterialTheme.shapes.extraLarge,
+                ) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(if (editingId == null) "Nova categoria" else "Editar categoria", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = { Text("Nome da categoria") },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Text, imeAction = ImeAction.Done),
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TransactionType.entries.forEach { option ->
+                                MotoUpSelectableChip(text = option.label, selected = type == option, onClick = { type = option })
+                            }
                         }
-                    }
-                    Button(
-                        onClick = {
-                            onSave(editingId, name, type)
-                            clearForm()
-                        },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(58.dp),
-                        enabled = name.isNotBlank(),
-                        shape = MaterialTheme.shapes.large,
-                        colors = ButtonDefaults.buttonColors(containerColor = typeColor(type)),
-                    ) {
-                        Text(if (editingId == null) "Cadastrar categoria" else "Salvar alteração", fontWeight = FontWeight.Bold)
-                    }
-                    TextButton(onClick = { clearForm() }) {
-                        Text("Cancelar")
+                        Button(
+                            onClick = { onSave(editingId, name, type); clearForm() },
+                            modifier = Modifier.fillMaxWidth().height(58.dp),
+                            enabled = name.isNotBlank(),
+                            shape = MaterialTheme.shapes.large,
+                            colors = ButtonDefaults.buttonColors(containerColor = typeColor(type)),
+                        ) {
+                            Text(if (editingId == null) "Cadastrar categoria" else "Salvar alteracao", fontWeight = FontWeight.Bold)
+                        }
+                        TextButton(onClick = { clearForm() }) { Text("Cancelar") }
                     }
                 }
             }
         } else {
-            Button(
-                onClick = {
-                    editingId = null
-                    name = ""
-                    type = TransactionType.INCOME
-                    showForm = true
-                },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(56.dp),
-                shape = MaterialTheme.shapes.large,
-                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
-            ) {
-                Text("Nova categoria", fontWeight = FontWeight.Bold)
-            }
-
-            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (categories.isEmpty()) {
-                    item { EmptyState("Nenhuma categoria cadastrada.") }
+            item {
+                Button(
+                    onClick = {
+                        editingId = null
+                        name = ""
+                        type = TransactionType.INCOME
+                        showForm = true
+                    },
+                    modifier = Modifier.fillMaxWidth().height(56.dp),
+                    shape = MaterialTheme.shapes.large,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                ) {
+                    Text("Nova categoria", fontWeight = FontWeight.Bold)
                 }
-                items(categories, key = { it.id }) { category ->
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
-                        colors = CardDefaults.cardColors(containerColor = appColors.cardSecondary),
-                        border = BorderStroke(1.dp, appColors.border),
-                        shape = MaterialTheme.shapes.large,
+            }
+            if (categories.isEmpty()) {
+                item { EmptyState("Nenhuma categoria cadastrada.") }
+            }
+            items(categories, key = { it.id }) { category ->
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(containerColor = appColors.cardSecondary),
+                    border = BorderStroke(1.dp, appColors.border),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                Text(category.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
-                                TypeBadge(category.type)
-                            }
-                            Row {
-                                TextButton(
-                                    onClick = {
-                                        editingId = category.id
-                                        name = category.name
-                                        type = category.type
-                                        showForm = true
-                                    },
-                                ) {
-                                    Text("Editar")
-                                }
-                                TextButton(onClick = { categoryToDelete = category }) {
-                                    Text("Excluir", color = MaterialTheme.colorScheme.error)
-                                }
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
+                            Text(category.name, fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleMedium)
+                            TypeBadge(category.type)
+                        }
+                        Row {
+                            TextButton(
+                                onClick = {
+                                    editingId = category.id
+                                    name = category.name
+                                    type = category.type
+                                    showForm = true
+                                },
+                            ) { Text("Editar") }
+                            TextButton(onClick = { categoryToDelete = category }) {
+                                Text("Excluir", color = MaterialTheme.colorScheme.error)
                             }
                         }
                     }

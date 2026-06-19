@@ -43,9 +43,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import com.example.motoup.model.ReportPeriod
+import com.example.motoup.model.PeriodFilter
+import com.example.motoup.model.PeriodFilterType
 import com.example.motoup.model.TransactionType
+import com.example.motoup.model.defaultPeriodFilter
+import com.example.motoup.ui.format.formatDate
 import com.example.motoup.ui.theme.LocalMotoUpColors
+import java.text.SimpleDateFormat
+import java.util.Locale
 
 @Composable
 fun ScreenTitle(title: String, subtitle: String? = null, modifier: Modifier = Modifier) {
@@ -295,28 +300,160 @@ fun MotoUpSelectableChip(
 
 @Composable
 fun ReportPeriodSelector(
-    period: ReportPeriod,
-    onPeriodChange: (ReportPeriod) -> Unit,
+    period: PeriodFilter,
+    onPeriodChange: (PeriodFilter) -> Unit,
     modifier: Modifier = Modifier,
+    useContainer: Boolean = true,
 ) {
+    var startText by remember(period) { mutableStateOf(if (period.startDate > 0L) formatDate(period.startDate) else "") }
+    var endText by remember(period) { mutableStateOf(if (period.endDate > 0L) formatDate(period.endDate) else "") }
+    var dateError by remember { mutableStateOf<String?>(null) }
+
     var expanded by remember { mutableStateOf(false) }
-    Box(modifier = modifier) {
-        OutlinedButton(onClick = { expanded = true }, shape = MaterialTheme.shapes.large) {
-            Text("Periodo: ${period.label}", fontWeight = FontWeight.SemiBold)
+
+    val content: @Composable ColumnScope.() -> Unit = {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = { expanded = true },
+                shape = MaterialTheme.shapes.large,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                val label = if (period.type == PeriodFilterType.CUSTOM && period.startDate > 0L && period.endDate > 0L) {
+                    "${formatDate(period.startDate)} ate ${formatDate(period.endDate)}"
+                } else {
+                    period.label
+                }
+                Text("$label v", fontWeight = FontWeight.SemiBold)
+            }
+            DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            PeriodFilterType.entries.forEach { option ->
+                    DropdownMenuItem(
+                        text = { Text(option.label) },
+                        onClick = {
+                            expanded = false
+                            dateError = null
+                            if (option == PeriodFilterType.CUSTOM) {
+                                val custom = if (period.startDate > 0L && period.endDate > 0L) {
+                                    period.copy(type = PeriodFilterType.CUSTOM)
+                                } else {
+                                    defaultPeriodFilter(PeriodFilterType.CUSTOM)
+                                }
+                                startText = formatDate(custom.startDate)
+                                endText = formatDate(custom.endDate)
+                                onPeriodChange(custom)
+                            } else {
+                                val next = defaultPeriodFilter(option)
+                                startText = formatDate(next.startDate)
+                                endText = formatDate(next.endDate)
+                                onPeriodChange(next)
+                            }
+                        },
+                    )
+                }
+            }
         }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            ReportPeriod.entries.forEach { option ->
-                DropdownMenuItem(
-                    text = { Text(option.label) },
-                    onClick = {
-                        expanded = false
-                        onPeriodChange(option)
+        PeriodFilterCustomFields(
+            period = period,
+            startText = startText,
+            endText = endText,
+            dateError = dateError,
+            onStartTextChange = { startText = it },
+            onEndTextChange = { endText = it },
+            onErrorChange = { dateError = it },
+            onPeriodChange = onPeriodChange,
+        )
+    }
+
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        content()
+    }
+}
+
+@Composable
+private fun PeriodFilterCustomFields(
+    period: PeriodFilter,
+    startText: String,
+    endText: String,
+    dateError: String?,
+    onStartTextChange: (String) -> Unit,
+    onEndTextChange: (String) -> Unit,
+    onErrorChange: (String?) -> Unit,
+    onPeriodChange: (PeriodFilter) -> Unit,
+) {
+    if (period.type == PeriodFilterType.CUSTOM) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                OutlinedTextField(
+                    value = startText,
+                    onValueChange = {
+                        onStartTextChange(it)
+                        onErrorChange(null)
                     },
+                    label = { Text("Data inicial") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next),
+                )
+                OutlinedTextField(
+                    value = endText,
+                    onValueChange = {
+                        onEndTextChange(it)
+                        onErrorChange(null)
+                    },
+                    label = { Text("Data final") },
+                    singleLine = true,
+                    modifier = Modifier.weight(1f),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
                 )
             }
+            dateError?.let {
+                Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                Button(
+                    onClick = {
+                        val start = parseFilterDate(startText)
+                        val end = parseFilterDate(endText)
+                        if (start == null || end == null) {
+                            onErrorChange("Use datas no formato dd/mm/aaaa.")
+                        } else if (end < start) {
+                            onErrorChange("A data final precisa ser maior ou igual a inicial.")
+                        } else {
+                            onErrorChange(null)
+                            onPeriodChange(PeriodFilter(PeriodFilterType.CUSTOM, start, end))
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Text("Aplicar", fontWeight = FontWeight.Bold)
+                }
+                OutlinedButton(
+                    onClick = {
+                        onErrorChange(null)
+                        onPeriodChange(defaultPeriodFilter(PeriodFilterType.TODAY))
+                    },
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Text("Limpar", fontWeight = FontWeight.SemiBold)
+                }
+            }
+            Text(
+                "${formatDate(period.startDate)} ate ${formatDate(period.endDate)}",
+                color = LocalMotoUpColors.current.textSecondary,
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }
+
+private val filterDateFormatter = SimpleDateFormat("dd/MM/yyyy", Locale.forLanguageTag("pt-BR")).apply {
+    isLenient = false
+}
+
+private fun parseFilterDate(value: String): Long? =
+    runCatching { filterDateFormatter.parse(value.trim())?.time }.getOrNull()
 
 @Composable
 fun typeColor(type: TransactionType): Color =

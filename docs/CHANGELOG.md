@@ -1,36 +1,26 @@
 # Changelog
 
-## Versão atual
+## 1.0.0 - Primeira versao funcional
 
-MotoUp em desenvolvimento local.
+Esta versao marca o primeiro ponto estavel do MotoUp como app Android offline para mototaxistas, motoboys e profissionais autonomos.
 
-## Funcionalidades existentes
+### Incluido
 
-- Caixa offline com entradas e saídas.
-- Histórico financeiro paginado.
-- Categorias editáveis.
-- Resumo financeiro.
-- Meta diária configurável.
-- Entradas que podem não contar para meta diária.
-- Preferências com tema, notificações, meta diária e Modo Rua.
-- Central de notificações internas.
-- Manutenção com abastecimento, serviços, custo por km e próximos cuidados.
-- Planejamento com objetivo, reserva, meta semanal e compromissos.
-- Desfazer em operações críticas.
-- Modo Rua com botão flutuante para registrar corrida.
+- Caixa offline com entradas e saidas.
+- Historico financeiro paginado.
+- Categorias editaveis.
+- Resumo financeiro por periodo e categoria.
+- Meta diaria configuravel.
+- Modo Rua com overlay para lancamentos rapidos.
+- Manutencao da moto com abastecimentos, servicos, custo por km e proximos cuidados.
+- Planejamento com objetivos, reserva, meta semanal e contas parceladas.
+- Configuracoes locais.
+- Notificacoes internas do app.
+- Desfazer para operacoes criticas.
+- Funcionamento offline com SQLiteOpenHelper.
 
-## Melhorias recentes
+### Observacoes
 
-- Parser monetário corrigido para aceitar ponto e vírgula.
-- Compromissos substituíram despesas planejadas.
-- Planejamento ganhou movimentações para objetivo e reserva.
-- Manutenção ganhou painel da moto, histórico recente misto e próximos cuidados.
-- Modo Rua ganhou popup visual com tema atual.
-- Componentes comuns de UI foram ampliados.
-
-## Pendências conhecidas
-
-- Revisar acentuação de textos antigos que ainda podem aparecer com encoding incorreto em alguns arquivos.
-- Criar testes automatizados para repositórios SQLite.
-- Avaliar fluxos manuais do Modo Rua em aparelho físico, pois overlays dependem de permissão do Android.
-- Melhorar acessibilidade com fonte grande em telas muito densas.
+- Os dados ficam no aparelho do usuario.
+- Nao ha login, nuvem, API externa ou sincronizacao.
+- Esta tag serve como primeiro ponto de salvamento estavel no GitHub.

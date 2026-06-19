@@ -20,7 +20,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import com.example.motoup.model.ReportPeriod
+import com.example.motoup.model.PeriodFilter
 import com.example.motoup.model.TransactionEntity
 import com.example.motoup.model.TransactionSortOrder
 import com.example.motoup.model.TransactionType
@@ -45,57 +45,50 @@ fun HistoryScreen(
     onPreviousPage: () -> Unit,
     onEdit: (Long) -> Unit,
     onDelete: (Long) -> Unit,
-    reportPeriod: ReportPeriod,
-    onReportPeriodChange: (ReportPeriod) -> Unit,
+    reportPeriod: PeriodFilter,
+    onReportPeriodChange: (PeriodFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    Column(
+    LazyColumn(
         modifier = modifier
             .fillMaxSize()
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ScreenTitle("Histórico", "Movimentações registradas no caixa")
-
-        ReportPeriodSelector(
-            period = reportPeriod,
-            onPeriodChange = onReportPeriodChange,
-            modifier = Modifier.fillMaxWidth(),
-        )
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TransactionSortOrder.entries.forEach { order ->
-                MotoUpSelectableChip(
-                    text = order.label,
-                    selected = sortOrder == order,
-                    onClick = { onSortChange(order) },
-                )
+        item { ScreenTitle("Historico", "Movimentacoes registradas no caixa") }
+        item {
+            ReportPeriodSelector(
+                period = reportPeriod,
+                onPeriodChange = onReportPeriodChange,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        item {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TransactionSortOrder.entries.forEach { order ->
+                    MotoUpSelectableChip(
+                        text = order.label,
+                        selected = sortOrder == order,
+                        onClick = { onSortChange(order) },
+                    )
+                }
             }
         }
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            if (transactions.isEmpty()) {
-                item { EmptyState("Nenhuma movimentação registrada.") }
-            }
-            items(transactions, key = { it.id }) { transaction ->
-                TransactionRow(transaction, onEdit, onDelete)
-            }
+        if (transactions.isEmpty()) {
+            item { EmptyState("Nenhuma movimentacao registrada.") }
         }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedButton(onClick = onPreviousPage, enabled = page > 0) {
-                Text("Anterior")
-            }
-        Text("Página ${page + 1} de $pageCount", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            OutlinedButton(onClick = onNextPage, enabled = page < pageCount - 1) {
-                Text("Próxima")
+        items(transactions, key = { it.id }) { transaction ->
+            TransactionRow(transaction, onEdit, onDelete)
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(onClick = onPreviousPage, enabled = page > 0) { Text("Anterior") }
+                Text("Pagina ${page + 1} de $pageCount", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                OutlinedButton(onClick = onNextPage, enabled = page < pageCount - 1) { Text("Proxima") }
             }
         }
     }
@@ -142,17 +135,13 @@ private fun TransactionRow(
                     color = color,
                 )
             }
-
             Text(
                 if (transaction.description.isBlank()) "Sem descricao" else transaction.description,
                 color = if (transaction.description.isBlank()) appColors.textSecondary else appColors.textPrimary,
             )
             Text(formatDateTime(transaction.createdAtMillis), style = MaterialTheme.typography.bodySmall, color = appColors.textSecondary)
-
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = { onEdit(transaction.id) }) {
-                    Text("Editar")
-                }
+                TextButton(onClick = { onEdit(transaction.id) }) { Text("Editar") }
                 TextButton(onClick = { onDelete(transaction.id) }) {
                     Text("Excluir", color = MaterialTheme.colorScheme.error)
                 }

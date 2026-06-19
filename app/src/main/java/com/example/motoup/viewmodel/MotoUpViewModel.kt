@@ -27,7 +27,7 @@ class MotoUpViewModel(application: Application) : AndroidViewModel(application) 
 
     fun refreshFinancialData(preferences: AppPreferences? = null) {
         val appPreferences = preferences ?: preferencesRepository.getPreferences()
-        val dateRange = getDateRange(appPreferences.reportPeriod)
+        val dateRange = getDateRange(appPreferences.periodFilter)
         val count = repository.getTransactionCount(dateRange)
         val page = uiState.page.coerceIn(0, ((count - 1).coerceAtLeast(0) / MotoUpUiState.PAGE_SIZE))
         uiState = uiState.copy(
@@ -42,7 +42,7 @@ class MotoUpViewModel(application: Application) : AndroidViewModel(application) 
             categoryTotals = repository.getCategoryTotals(dateRange),
             page = page,
             totalItems = count,
-            reportPeriod = appPreferences.reportPeriod,
+            periodFilter = appPreferences.periodFilter,
         )
     }
 

@@ -11,7 +11,9 @@ import android.graphics.drawable.GradientDrawable
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
+import android.text.Editable
 import android.text.InputType
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -19,7 +21,9 @@ import android.view.WindowManager
 import android.view.inputmethod.InputMethodManager
 import android.widget.Button
 import android.widget.EditText
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
+import android.widget.PopupMenu
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.app.NotificationCompat
@@ -28,10 +32,11 @@ import com.example.motoup.dao.CategoryDao
 import com.example.motoup.dao.TransactionDao
 import com.example.motoup.database.MotoUpDatabase
 import com.example.motoup.model.CategoryEntity
+import com.example.motoup.model.QuickAmountButton
+import com.example.motoup.model.QuickAmountType
 import com.example.motoup.model.TransactionEntity
 import com.example.motoup.model.TransactionType
 import com.example.motoup.ui.format.formatMoney
-import com.example.motoup.ui.format.parseMoneyToCents
 import java.util.Calendar
 import kotlin.math.roundToInt
 
@@ -133,7 +138,13 @@ class StreetModeOverlayService : Service() {
         if (formView != null) return
         removeBubble()
         val colors = streetColors()
-        var selectedPayment = "Dinheiro"
+        val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
+        val allowExpenses = prefs.getBoolean("street_mode_allow_expenses", false)
+        val showQuickButtons = prefs.getBoolean("quick_buttons_show_in_street", true)
+        val quickButtons = if (showQuickButtons) loadQuickButtons().take(8) else emptyList()
+        var selectedType = TransactionType.INCOME
+        var categoryOptions = loadStreetCategories(selectedType)
+        var selectedCategory = categoryOptions.firstOrNull()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(16), dp(16), dp(16), dp(12))
@@ -141,7 +152,7 @@ class StreetModeOverlayService : Service() {
             background = roundedDrawable(colors.card, dp(22), colors.border, 1)
         }
         val title = TextView(this).apply {
-            text = "Nova Corrida"
+            text = "Modo Rua"
             textSize = 20f
             setTextColor(colors.textPrimary)
             setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -151,25 +162,42 @@ class StreetModeOverlayService : Service() {
             textSize = 26f
             setTextColor(colors.textPrimary)
             setHintTextColor(colors.textSecondary)
-            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL
+            inputType = InputType.TYPE_CLASS_NUMBER
             setSingleLine(true)
             setPadding(dp(14), dp(8), dp(14), dp(8))
             background = roundedDrawable(colors.cardSecondary, dp(14), colors.border, 1)
         }
-        val goalStats = buildGoalStatsView(colors)
-        val paymentLabel = TextView(this).apply {
-            text = "Forma de pagamento"
-            textSize = 13f
-            setTextColor(colors.textSecondary)
-        }
-        val chipRow = LinearLayout(this).apply {
+        amountInput.addTextChangedListener(MoneyMachineTextWatcher(amountInput))
+        val typeRow = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
         }
-        val chips = mutableListOf<TextView>()
-        fun updateChips() {
-            chips.forEach { chip ->
-                val selected = chip.text.toString() == selectedPayment
+        val typeChips = mutableListOf<TextView>()
+        val goalStats = buildGoalStatsView(colors)
+        val categoryLabel = TextView(this).apply {
+            text = "Categoria"
+            textSize = 13f
+            setTextColor(colors.textSecondary)
+        }
+        val categoryButton = Button(this).apply {
+            textSize = 14f
+            setTextColor(colors.textPrimary)
+            background = roundedDrawable(colors.cardSecondary, dp(16), colors.border, 1)
+        }
+        val quickRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        val quickScroll = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            addView(quickRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        fun updateTitle() {
+            title.text = if (selectedType == TransactionType.INCOME) "Nova entrada" else "Nova saida"
+        }
+        fun updateTypeChips() {
+            typeChips.forEach { chip ->
+                val selected = chip.tag == selectedType
                 chip.setTextColor(if (selected) colors.onPrimary else colors.textSecondary)
                 chip.background = roundedDrawable(
                     color = if (selected) colors.primary else colors.cardSecondary,
@@ -179,21 +207,64 @@ class StreetModeOverlayService : Service() {
                 )
             }
         }
-        listOf("Dinheiro", "Pix", "Cartao", "Outro").forEach { option ->
-            val chip = TextView(this).apply {
-                text = option
-                textSize = 13f
-                gravity = Gravity.CENTER
-                setPadding(dp(10), dp(7), dp(10), dp(7))
-                setOnClickListener {
-                    selectedPayment = option
-                    updateChips()
+        fun updateCategoryButton() {
+            categoryButton.text = "Categoria: ${selectedCategory?.name ?: "Selecionar"}"
+        }
+        categoryButton.setOnClickListener {
+            val menu = PopupMenu(this, categoryButton)
+            categoryOptions.forEach { category ->
+                menu.menu.add(category.name).setOnMenuItemClickListener {
+                        selectedCategory = category
+                    updateCategoryButton()
+                    true
                 }
             }
-            chips += chip
-            chipRow.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).withMargins(end = dp(6)))
+            menu.show()
         }
-        updateChips()
+        fun rebuildQuickButtons() {
+            quickRow.removeAllViews()
+            quickButtons.filter { it.type.accepts(selectedType) }.take(6).forEach { quick ->
+                val button = TextView(this).apply {
+                    text = formatMoney(quick.amountCents)
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setTextColor(colors.textSecondary)
+                    setPadding(dp(12), dp(8), dp(12), dp(8))
+                    background = roundedDrawable(colors.cardSecondary, dp(18), colors.border, 1)
+                    setOnClickListener {
+                        val current = amountInput.currentMoneyCents()
+                        amountInput.setMoneyMachineCents(current + quick.amountCents)
+                    }
+                }
+                quickRow.addView(button, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT).withMargins(end = dp(8)))
+            }
+        }
+        if (allowExpenses) {
+            listOf(TransactionType.INCOME, TransactionType.EXPENSE).forEach { option ->
+                val chip = TextView(this).apply {
+                    text = option.label
+                    tag = option
+                    textSize = 13f
+                    gravity = Gravity.CENTER
+                    setPadding(dp(10), dp(7), dp(10), dp(7))
+                    setOnClickListener {
+                        selectedType = option
+                        categoryOptions = loadStreetCategories(selectedType)
+                        selectedCategory = categoryOptions.firstOrNull()
+                        updateTitle()
+                        updateTypeChips()
+                        updateCategoryButton()
+                        rebuildQuickButtons()
+                    }
+                }
+                typeChips += chip
+                typeRow.addView(chip, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).withMargins(end = dp(6)))
+            }
+            updateTypeChips()
+        }
+        updateCategoryButton()
+        rebuildQuickButtons()
+        updateTitle()
         val saveButton = Button(this).apply {
             text = "Salvar"
             textSize = 16f
@@ -209,21 +280,28 @@ class StreetModeOverlayService : Service() {
         }
 
         container.addView(title, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        if (allowExpenses) container.addView(typeRow, LinearLayout.LayoutParams.WRAP_CONTENT.withTopMargin(dp(10)))
         container.addView(amountInput, dp(58).withTopMargin(dp(12)))
+        if (quickButtons.isNotEmpty()) container.addView(quickScroll, matchWidthWrapContentWithTopMargin(dp(10)))
         goalStats?.let { container.addView(it, matchWidthWrapContentWithTopMargin(dp(10))) }
-        container.addView(paymentLabel, LinearLayout.LayoutParams.WRAP_CONTENT.withTopMargin(dp(12)))
-        container.addView(chipRow, LinearLayout.LayoutParams.WRAP_CONTENT.withTopMargin(dp(6)))
+        container.addView(categoryLabel, LinearLayout.LayoutParams.WRAP_CONTENT.withTopMargin(dp(12)))
+        container.addView(categoryButton, dp(48).withTopMargin(dp(6)))
         container.addView(saveButton, dp(52).withTopMargin(dp(14)))
         container.addView(closeButton, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 
         saveButton.setOnClickListener {
-            val cents = parseMoneyToCents(amountInput.text.toString())
-            if (cents == null) {
+            val cents = amountInput.currentMoneyCents()
+            if (cents <= 0L) {
                 Toast.makeText(this, "Informe um valor valido", Toast.LENGTH_SHORT).show()
                 return@setOnClickListener
             }
-            saveStreetIncome(cents, selectedPayment)
-            Toast.makeText(this, "Entrada registrada", Toast.LENGTH_SHORT).show()
+            val category = selectedCategory
+            if (category == null) {
+                Toast.makeText(this, "Escolha uma categoria", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            saveStreetTransaction(selectedType, cents, category)
+            Toast.makeText(this, "${selectedType.label} registrada", Toast.LENGTH_SHORT).show()
             hideKeyboard(amountInput)
             refreshGoalStats(goalStats, colors)
             removeForm(animated = true)
@@ -253,26 +331,19 @@ class StreetModeOverlayService : Service() {
         }
     }
 
-    private fun saveStreetIncome(amountCents: Long, payment: String) {
+    private fun saveStreetTransaction(type: TransactionType, amountCents: Long, category: CategoryEntity) {
         val db = MotoUpDatabase(applicationContext).writableDatabase
         db.beginTransaction()
         try {
-            val categoryDao = CategoryDao(db)
-            val category = categoryDao.getByType(TransactionType.INCOME)
-                .firstOrNull { it.name.equals("Corrida", ignoreCase = true) }
-                ?: run {
-                    categoryDao.insert(CategoryEntity(name = "Corrida", type = TransactionType.INCOME))
-                    categoryDao.getByType(TransactionType.INCOME).first { it.name.equals("Corrida", ignoreCase = true) }
-                }
             TransactionDao(db).insert(
                 TransactionEntity(
-                    type = TransactionType.INCOME,
+                    type = type,
                     categoryId = category.id,
                     categoryName = category.name,
                     amountCents = amountCents,
-                    description = "Corrida - $payment",
+                    description = "Modo Rua",
                     createdAtMillis = System.currentTimeMillis(),
-                    countsForDailyGoal = true,
+                    countsForDailyGoal = type == TransactionType.INCOME,
                 )
             )
             db.setTransactionSuccessful()
@@ -281,6 +352,61 @@ class StreetModeOverlayService : Service() {
             db.close()
         }
     }
+
+    private fun loadStreetCategories(type: TransactionType): List<CategoryEntity> {
+        val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
+        val visibleIds = loadLongSet(
+            prefs.getString(
+                if (type == TransactionType.INCOME) "street_mode_income_categories" else "street_mode_expense_categories",
+                null,
+            )
+        )
+        val defaultId = prefs.getLong(
+            if (type == TransactionType.INCOME) "street_mode_default_income_category" else "street_mode_default_expense_category",
+            0L,
+        )
+        val db = MotoUpDatabase(applicationContext).writableDatabase
+        db.beginTransaction()
+        return try {
+            val dao = CategoryDao(db)
+            var categories = dao.getByType(type)
+            if (categories.isEmpty()) {
+                dao.insert(CategoryEntity(name = if (type == TransactionType.INCOME) "Corrida" else "Outros", type = type))
+                categories = dao.getByType(type)
+            }
+            if (visibleIds.isNotEmpty()) {
+                categories = categories.filter { it.id in visibleIds }.ifEmpty { categories }
+            }
+            if (defaultId > 0L) {
+                categories = categories.sortedBy { if (it.id == defaultId) 0 else 1 }
+            }
+            db.setTransactionSuccessful()
+            categories
+        } finally {
+            db.endTransaction()
+            db.close()
+        }
+    }
+
+    private fun loadQuickButtons(): List<QuickAmountButton> {
+        val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
+        val stored = prefs.getString("quick_buttons", null)
+        return stored?.split("|")
+            ?.mapNotNull { item ->
+                val parts = item.split(":")
+                val cents = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+                val type = parts.getOrNull(1)?.let { storedType ->
+                    QuickAmountType.entries.firstOrNull { it.name == storedType }
+                } ?: QuickAmountType.BOTH
+                QuickAmountButton(cents, type)
+            }
+            ?.filter { it.amountCents > 0L }
+            ?.ifEmpty { null }
+            ?: listOf(5_00L, 10_00L, 15_00L, 20_00L, 50_00L).map { QuickAmountButton(it) }
+    }
+
+    private fun loadLongSet(stored: String?): Set<Long> =
+        stored?.split(",")?.mapNotNull { it.toLongOrNull() }?.toSet().orEmpty()
 
     private fun buildGoalStatsView(colors: StreetColors): LinearLayout? {
         val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
@@ -469,6 +595,32 @@ class StreetModeOverlayService : Service() {
 
     private fun hideKeyboard(view: View) {
         (getSystemService(INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(view.windowToken, 0)
+    }
+
+    private class MoneyMachineTextWatcher(private val input: EditText) : TextWatcher {
+        private var editing = false
+
+        override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+
+        override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+
+        override fun afterTextChanged(s: Editable?) {
+            if (editing) return
+            val digits = s?.toString().orEmpty().filter(Char::isDigit).trimStart('0').ifBlank { "0" }
+            val cents = digits.toLongOrNull() ?: 0L
+            editing = true
+            input.setText(formatMoney(cents))
+            input.setSelection(input.text.length)
+            editing = false
+        }
+    }
+
+    private fun EditText.currentMoneyCents(): Long =
+        text.toString().filter(Char::isDigit).toLongOrNull() ?: 0L
+
+    private fun EditText.setMoneyMachineCents(cents: Long) {
+        setText(formatMoney(cents.coerceAtLeast(0L)))
+        setSelection(text.length)
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()

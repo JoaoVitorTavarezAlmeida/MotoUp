@@ -21,3 +21,8 @@ local.properties
 app/release/
 *.jks
 *.keystore
+*.log
+*.tmp
+*.temp
+tmp/
+temp/

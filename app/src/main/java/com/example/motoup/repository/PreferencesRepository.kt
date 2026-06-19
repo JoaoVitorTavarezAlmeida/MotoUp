@@ -3,7 +3,12 @@ package com.example.motoup.repository
 import android.content.Context
 import com.example.motoup.model.AppPreferences
 import com.example.motoup.model.AppThemeMode
-import com.example.motoup.model.ReportPeriod
+import com.example.motoup.model.PeriodFilter
+import com.example.motoup.model.PeriodFilterType
+import com.example.motoup.model.QuickAmountButton
+import com.example.motoup.model.QuickAmountType
+import com.example.motoup.model.defaultPeriodFilter
+import com.example.motoup.model.defaultQuickAmountButtons
 
 class PreferencesRepository(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -20,9 +25,17 @@ class PreferencesRepository(context: Context) {
             themeMode = loadThemeMode(),
             notificationsEnabled = preferences.getBoolean(KEY_NOTIFICATIONS_ENABLED, false),
             streetModeEnabled = preferences.getBoolean(KEY_STREET_MODE_ENABLED, false),
+            streetModeAllowExpenses = preferences.getBoolean(KEY_STREET_MODE_ALLOW_EXPENSES, false),
             streetModeShowGoalProgressBar = preferences.getBoolean(KEY_STREET_MODE_SHOW_GOAL_PROGRESS_BAR, true),
             streetModeShowGoalValue = preferences.getBoolean(KEY_STREET_MODE_SHOW_GOAL_VALUE, true),
-            reportPeriod = loadReportPeriod(),
+            quickButtonsShowInApp = preferences.getBoolean(KEY_QUICK_BUTTONS_SHOW_IN_APP, true),
+            quickButtonsShowInStreetMode = preferences.getBoolean(KEY_QUICK_BUTTONS_SHOW_IN_STREET, true),
+            quickAmountButtons = loadQuickButtons(),
+            streetModeIncomeCategoryIds = loadLongSet(KEY_STREET_INCOME_CATEGORIES),
+            streetModeDefaultIncomeCategoryId = loadLongOrNull(KEY_STREET_DEFAULT_INCOME_CATEGORY),
+            streetModeExpenseCategoryIds = loadLongSet(KEY_STREET_EXPENSE_CATEGORIES),
+            streetModeDefaultExpenseCategoryId = loadLongOrNull(KEY_STREET_DEFAULT_EXPENSE_CATEGORY),
+            periodFilter = loadPeriodFilter(),
         )
 
     fun savePreferences(appPreferences: AppPreferences) {
@@ -33,9 +46,19 @@ class PreferencesRepository(context: Context) {
             .putString(KEY_THEME_MODE, appPreferences.themeMode.name)
             .putBoolean(KEY_NOTIFICATIONS_ENABLED, appPreferences.notificationsEnabled)
             .putBoolean(KEY_STREET_MODE_ENABLED, appPreferences.streetModeEnabled)
+            .putBoolean(KEY_STREET_MODE_ALLOW_EXPENSES, appPreferences.streetModeAllowExpenses)
             .putBoolean(KEY_STREET_MODE_SHOW_GOAL_PROGRESS_BAR, appPreferences.streetModeShowGoalProgressBar)
             .putBoolean(KEY_STREET_MODE_SHOW_GOAL_VALUE, appPreferences.streetModeShowGoalValue)
-            .putString(KEY_REPORT_PERIOD, appPreferences.reportPeriod.name)
+            .putBoolean(KEY_QUICK_BUTTONS_SHOW_IN_APP, appPreferences.quickButtonsShowInApp)
+            .putBoolean(KEY_QUICK_BUTTONS_SHOW_IN_STREET, appPreferences.quickButtonsShowInStreetMode)
+            .putString(KEY_QUICK_BUTTONS, encodeQuickButtons(appPreferences.quickAmountButtons))
+            .putString(KEY_STREET_INCOME_CATEGORIES, encodeLongSet(appPreferences.streetModeIncomeCategoryIds))
+            .putLong(KEY_STREET_DEFAULT_INCOME_CATEGORY, appPreferences.streetModeDefaultIncomeCategoryId ?: 0L)
+            .putString(KEY_STREET_EXPENSE_CATEGORIES, encodeLongSet(appPreferences.streetModeExpenseCategoryIds))
+            .putLong(KEY_STREET_DEFAULT_EXPENSE_CATEGORY, appPreferences.streetModeDefaultExpenseCategoryId ?: 0L)
+            .putString(KEY_REPORT_PERIOD, appPreferences.periodFilter.type.name)
+            .putLong(KEY_REPORT_START_DATE, appPreferences.periodFilter.startDate)
+            .putLong(KEY_REPORT_END_DATE, appPreferences.periodFilter.endDate)
             .apply()
     }
 
@@ -47,9 +70,19 @@ class PreferencesRepository(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_NOTIFICATIONS_ENABLED = "notifications_enabled"
         private const val KEY_STREET_MODE_ENABLED = "street_mode_enabled"
+        private const val KEY_STREET_MODE_ALLOW_EXPENSES = "street_mode_allow_expenses"
         private const val KEY_STREET_MODE_SHOW_GOAL_PROGRESS_BAR = "street_mode_show_goal_progress_bar"
         private const val KEY_STREET_MODE_SHOW_GOAL_VALUE = "street_mode_show_goal_value"
+        private const val KEY_QUICK_BUTTONS_SHOW_IN_APP = "quick_buttons_show_in_app"
+        private const val KEY_QUICK_BUTTONS_SHOW_IN_STREET = "quick_buttons_show_in_street"
+        private const val KEY_QUICK_BUTTONS = "quick_buttons"
+        private const val KEY_STREET_INCOME_CATEGORIES = "street_mode_income_categories"
+        private const val KEY_STREET_DEFAULT_INCOME_CATEGORY = "street_mode_default_income_category"
+        private const val KEY_STREET_EXPENSE_CATEGORIES = "street_mode_expense_categories"
+        private const val KEY_STREET_DEFAULT_EXPENSE_CATEGORY = "street_mode_default_expense_category"
         private const val KEY_REPORT_PERIOD = "report_period"
+        private const val KEY_REPORT_START_DATE = "report_start_date"
+        private const val KEY_REPORT_END_DATE = "report_end_date"
         private val DEFAULT_WEEK_DAYS = setOf("1", "2", "3", "4", "5", "6", "7")
     }
 
@@ -62,8 +95,52 @@ class PreferencesRepository(context: Context) {
         }
     }
 
-    private fun loadReportPeriod(): ReportPeriod {
-        val stored = preferences.getString(KEY_REPORT_PERIOD, ReportPeriod.TODAY.name)
-        return ReportPeriod.entries.firstOrNull { it.name == stored } ?: ReportPeriod.TODAY
+    private fun loadPeriodFilter(): PeriodFilter {
+        val stored = preferences.getString(KEY_REPORT_PERIOD, PeriodFilterType.TODAY.name)
+        val type = when (stored) {
+            "CURRENT_WEEK" -> PeriodFilterType.WEEKLY
+            "CURRENT_MONTH" -> PeriodFilterType.MONTHLY
+            else -> PeriodFilterType.entries.firstOrNull { it.name == stored } ?: PeriodFilterType.TODAY
+        }
+        val fallback = defaultPeriodFilter(type)
+        return PeriodFilter(
+            type = type,
+            startDate = preferences.getLong(KEY_REPORT_START_DATE, fallback.startDate),
+            endDate = preferences.getLong(KEY_REPORT_END_DATE, fallback.endDate),
+        )
     }
+
+    private fun loadQuickButtons(): List<QuickAmountButton> {
+        val stored = preferences.getString(KEY_QUICK_BUTTONS, null) ?: return defaultQuickAmountButtons()
+        return stored.split("|")
+            .mapNotNull { item ->
+                val parts = item.split(":")
+                val cents = parts.getOrNull(0)?.toLongOrNull() ?: return@mapNotNull null
+                val type = parts.getOrNull(1)?.let { value ->
+                    QuickAmountType.entries.firstOrNull { it.name == value }
+                } ?: QuickAmountType.BOTH
+                QuickAmountButton(amountCents = cents, type = type)
+            }
+            .filter { it.amountCents > 0L }
+            .ifEmpty { defaultQuickAmountButtons() }
+    }
+
+    private fun encodeQuickButtons(buttons: List<QuickAmountButton>): String =
+        buttons
+            .filter { it.amountCents > 0L }
+            .take(8)
+            .joinToString("|") { "${it.amountCents}:${it.type.name}" }
+
+    private fun loadLongSet(key: String): Set<Long> =
+        preferences.getString(key, null)
+            ?.split(",")
+            ?.mapNotNull { it.toLongOrNull() }
+            ?.toSet()
+            .orEmpty()
+
+    private fun encodeLongSet(values: Set<Long>): String =
+        values.filter { it > 0L }.joinToString(",")
+
+    private fun loadLongOrNull(key: String): Long? =
+        preferences.getLong(key, 0L).takeIf { it > 0L }
 }

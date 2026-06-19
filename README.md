@@ -1,116 +1,61 @@
 # MotoUp
 
-MotoUp é um aplicativo Android nativo, offline, para mototaxistas, motoboys e entregadores registrarem caixa, manutenção da moto e planejamento financeiro de forma rápida.
+MotoUp e um app Android offline para mototaxistas, motoboys e profissionais autonomos que usam a moto como ferramenta de trabalho.
+
+Versao atual: **1.0.0**
 
 ## Objetivo
 
-Permitir que o usuário registre entradas, saídas, abastecimentos, manutenções, metas e compromissos sem depender de internet, login, nuvem ou serviços externos.
+Registrar caixa, metas, manutencao da moto e planejamento financeiro de forma rapida, sem internet, login, nuvem ou servicos externos.
 
-## Público-alvo
+## Recursos da versao 1.0.0
 
-- Mototaxistas
-- Motoboys
-- Entregadores
-- Trabalhadores que usam moto como ferramenta diária
+- Entradas e saidas financeiras.
+- Historico financeiro paginado.
+- Categorias editaveis.
+- Resumo financeiro por periodo e categoria.
+- Meta diaria configuravel.
+- Modo Rua com botao flutuante para lancamentos rapidos.
+- Manutencao da moto com abastecimentos, servicos e proximos cuidados.
+- Planejamento com objetivos, reserva, meta semanal e contas parceladas.
+- Configuracoes locais.
+- Funcionamento offline com SQLite local.
 
-## Funcionalidades principais
-
-- Caixa com entradas e saídas.
-- Histórico financeiro paginado.
-- Meta diária com entradas que podem contar ou não para a meta.
-- Resumo por categoria.
-- Categorias editáveis.
-- Manutenção da moto com abastecimentos, serviços, custo por km e próximos cuidados.
-- Planejamento com objetivo, reserva, meta semanal e compromissos parcelados.
-- Central de notificações internas.
-- Preferências de tema, meta diária, notificações e Modo Rua.
-- Modo Rua com botão flutuante para registrar corrida rapidamente sobre outros apps.
-- Desfazer para operações críticas.
-
-## Como rodar o projeto
+## Como rodar
 
 1. Abra o projeto no Android Studio.
-2. Aguarde a sincronização do Gradle.
-3. Selecione um emulador ou aparelho físico com Android 7.0 ou superior.
-4. Execute o app pelo botão Run.
+2. Sincronize o Gradle.
+3. Selecione um emulador ou aparelho com Android 7.0 ou superior.
+4. Execute o app.
 
-## Gerar APK debug
+## Comandos uteis
 
 ```powershell
+.\gradlew.bat testDebugUnitTest
 .\gradlew.bat :app:assembleDebug
 ```
 
-O APK debug fica em:
-
-```text
-app/build/outputs/apk/debug/
-```
-
-## Gerar APK release
-
-```powershell
-.\gradlew.bat :app:assembleRelease
-```
-
-Para distribuir fora do ambiente de desenvolvimento, configure assinatura release no Android Studio.
-
-## Estrutura de pastas
+## Estrutura
 
 ```text
 app/src/main/java/com/example/motoup/
-  dao/          Acesso direto ao SQLite
-  database/     Criação e migração do banco local
-  model/        Entidades e modelos de tela
-  repository/   Regras de persistência e operações transacionais
-  service/      Serviço do Modo Rua
-  ui/components Componentes visuais reutilizáveis
-  ui/screens    Telas Compose
-  ui/theme      Temas e paletas
-  viewmodel/    Estado e ações das telas
+  dao/          Acesso ao SQLite
+  database/     SQLiteOpenHelper e criacao do banco
+  model/        Entidades e modelos
+  repository/   Regras de persistencia e transacoes
+  service/      Modo Rua
+  ui/           Telas, componentes e tema Compose
+  viewmodel/    Estado das telas
 ```
 
-## Banco SQLite local
+## Dados e privacidade
 
-O app usa SQLite local por meio de `SQLiteOpenHelper`. Os dados ficam apenas no aparelho. Não há login, sincronização, API externa ou nuvem.
+O MotoUp salva os dados apenas no aparelho. A versao 1.0.0 nao usa API externa, login, sincronizacao, mapas, GPS ou nuvem.
 
-As principais tabelas cobrem:
+## Documentacao
 
-- transações financeiras
-- categorias
-- abastecimentos
-- manutenções
-- planejamento
-- compromissos
-- notificações internas
-
-## Temas
-
-O MotoUp possui três temas:
-
-- Escuro
-- Claro
-- MotoUp
-
-As cores ficam em `ui/theme/Color.kt` e são aplicadas pelo tema em `ui/theme/Theme.kt`.
-
-## Modo Rua
-
-O Modo Rua cria um botão flutuante sobre outros apps para registrar uma entrada rápida de corrida. Ele usa permissão `SYSTEM_ALERT_WINDOW` e roda por um serviço local em primeiro plano.
-
-O registro criado pelo Modo Rua é:
-
-- tipo: entrada
-- categoria: Corrida
-- descrição: Corrida - forma de pagamento
-- conta para meta diária
-
-## Funcionamento offline
-
-Todas as funcionalidades principais rodam offline. O app não usa internet, nuvem, login, mapas, GPS ou serviços externos.
-
-## Próximos passos planejados
-
-- Melhorar testes automatizados de repositórios.
-- Revisar textos com acentuação em telas antigas.
-- Avaliar migração futura para Room apenas se o projeto crescer muito.
-- Melhorar acessibilidade com fontes grandes.
+- [Visao geral](docs/visao-geral.md)
+- [Funcionalidades](docs/funcionalidades.md)
+- [Roadmap](docs/roadmap.md)
+- [Notas tecnicas](docs/notas-tecnicas.md)
+- [Changelog](docs/CHANGELOG.md)

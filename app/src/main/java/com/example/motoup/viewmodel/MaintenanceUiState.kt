@@ -5,7 +5,8 @@ import com.example.motoup.model.MaintenanceCare
 import com.example.motoup.model.MaintenanceHistoryItem
 import com.example.motoup.model.MaintenanceRecord
 import com.example.motoup.model.MotorcycleSummary
-import com.example.motoup.model.ReportPeriod
+import com.example.motoup.model.PeriodFilter
+import com.example.motoup.model.defaultPeriodFilter
 
 data class MaintenanceUiState(
     val summary: MotorcycleSummary = MotorcycleSummary(),
@@ -17,7 +18,7 @@ data class MaintenanceUiState(
     val fuelTotalItems: Int = 0,
     val maintenancePage: Int = 0,
     val maintenanceTotalItems: Int = 0,
-    val reportPeriod: ReportPeriod = ReportPeriod.TODAY,
+    val periodFilter: PeriodFilter = defaultPeriodFilter(),
 ) {
     val fuelPageCount: Int
         get() = if (fuelTotalItems == 0) 1 else ((fuelTotalItems - 1) / PAGE_SIZE) + 1

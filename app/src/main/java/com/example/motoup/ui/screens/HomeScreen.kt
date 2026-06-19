@@ -35,7 +35,7 @@ import androidx.compose.ui.unit.dp
 import com.example.motoup.R
 import com.example.motoup.model.CashSummary
 import com.example.motoup.model.DailyGoalSummary
-import com.example.motoup.model.ReportPeriod
+import com.example.motoup.model.PeriodFilter
 import com.example.motoup.model.TransactionType
 import com.example.motoup.ui.components.MetricCard
 import com.example.motoup.ui.components.ReportPeriodSelector
@@ -56,8 +56,8 @@ fun HomeScreen(
     onToggleStreetMode: (Boolean) -> Unit,
     isRefreshing: Boolean,
     onRefresh: () -> Unit,
-    reportPeriod: ReportPeriod,
-    onReportPeriodChange: (ReportPeriod) -> Unit,
+    reportPeriod: PeriodFilter,
+    onReportPeriodChange: (PeriodFilter) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val appColors = LocalMotoUpColors.current
@@ -114,23 +114,26 @@ fun HomeScreen(
             }
             }
 
-            ReportPeriodSelector(
-                period = reportPeriod,
-                onPeriodChange = onReportPeriodChange,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                ReportPeriodSelector(
+                    period = reportPeriod,
+                    onPeriodChange = onReportPeriodChange,
+                    modifier = Modifier.weight(1f),
+                    useContainer = false,
+                )
 
-            OutlinedButton(
-            onClick = { onToggleStreetMode(!streetModeEnabled) },
-            modifier = Modifier.fillMaxWidth(),
-            shape = MaterialTheme.shapes.large,
-        ) {
-            Text(
-                text = if (streetModeEnabled) "Modo Rua: Ativo" else "Modo Rua: Inativo",
-                fontWeight = FontWeight.Bold,
-                color = if (streetModeEnabled) appColors.primary else appColors.textSecondary,
-            )
-        }
+                OutlinedButton(
+                    onClick = { onToggleStreetMode(!streetModeEnabled) },
+                    modifier = Modifier.weight(1f),
+                    shape = MaterialTheme.shapes.large,
+                ) {
+                    Text(
+                        text = if (streetModeEnabled) "Modo Rua: Ativo" else "Modo Rua: Inativo",
+                        fontWeight = FontWeight.Bold,
+                        color = if (streetModeEnabled) appColors.primary else appColors.textSecondary,
+                    )
+                }
+            }
 
         Card(
             modifier = Modifier.fillMaxWidth(),

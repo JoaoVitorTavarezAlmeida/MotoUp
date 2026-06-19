@@ -33,6 +33,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.text.KeyboardOptions
 import com.example.motoup.model.CategoryEntity
+import com.example.motoup.model.QuickAmountButton
 import com.example.motoup.model.TransactionEntity
 import com.example.motoup.model.TransactionType
 import com.example.motoup.ui.components.ScreenTitle
@@ -40,6 +41,7 @@ import com.example.motoup.ui.components.SecondaryWideButton
 import com.example.motoup.ui.components.MotoUpSelectableChip
 import com.example.motoup.ui.components.TypeBadge
 import com.example.motoup.ui.components.typeColor
+import com.example.motoup.ui.format.formatMoney
 import com.example.motoup.ui.format.parseMoneyToCents
 import com.example.motoup.ui.theme.LocalMotoUpColors
 import java.util.Locale
@@ -50,12 +52,19 @@ fun TransactionFormScreen(
     type: TransactionType,
     categories: List<CategoryEntity>,
     transaction: TransactionEntity?,
+    quickAmountButtons: List<QuickAmountButton> = emptyList(),
+    showQuickAmountButtons: Boolean = true,
     onSave: (CategoryEntity, Long, String, Boolean) -> Unit,
     onCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val appColors = LocalMotoUpColors.current
     val availableCategories = categories.filter { it.type == type }
+    val visibleQuickButtons = if (showQuickAmountButtons) {
+        quickAmountButtons.filter { it.type.accepts(type) }.take(6)
+    } else {
+        emptyList()
+    }
     var selectedCategory by remember(transaction?.id, availableCategories) {
         mutableStateOf(
             availableCategories.firstOrNull { it.id == transaction?.categoryId }
@@ -108,6 +117,28 @@ fun TransactionFormScreen(
                         textStyle = MaterialTheme.typography.headlineMedium.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.fillMaxWidth(),
                     )
+
+                    if (visibleQuickButtons.isNotEmpty()) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Valores rapidos", style = MaterialTheme.typography.labelLarge, color = appColors.textSecondary)
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                visibleQuickButtons.forEach { quick ->
+                                    MotoUpSelectableChip(
+                                        text = formatMoney(quick.amountCents),
+                                        selected = parseMoneyToCents(amount) == quick.amountCents,
+                                        onClick = {
+                                            val current = parseMoneyToCents(amount) ?: 0L
+                                            amount = String.format(Locale.US, "%.2f", (current + quick.amountCents) / 100.0)
+                                        },
+                                    )
+                                }
+                            }
+                        }
+                    }
 
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("Categoria", style = MaterialTheme.typography.labelLarge)

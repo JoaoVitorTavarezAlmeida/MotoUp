@@ -23,8 +23,8 @@ class MaintenanceViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun refresh() {
-        val reportPeriod = preferencesRepository.getPreferences().reportPeriod
-        val dateRange = getDateRange(reportPeriod)
+        val periodFilter = preferencesRepository.getPreferences().periodFilter
+        val dateRange = getDateRange(periodFilter)
         val fuelCount = repository.getFuelCount()
         val maintenanceCount = repository.getMaintenanceCount()
         val fuelPage = uiState.fuelPage.coerceIn(0, ((fuelCount - 1).coerceAtLeast(0) / MaintenanceUiState.PAGE_SIZE))
@@ -40,7 +40,7 @@ class MaintenanceViewModel(application: Application) : AndroidViewModel(applicat
             fuelTotalItems = fuelCount,
             maintenancePage = maintenancePage,
             maintenanceTotalItems = maintenanceCount,
-            reportPeriod = reportPeriod,
+            periodFilter = periodFilter,
         )
     }
 

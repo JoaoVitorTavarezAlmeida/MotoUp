@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -76,7 +77,7 @@ fun PlanningScreen(
     var commitmentToDelete by remember { mutableStateOf<Commitment?>(null) }
 
     BackHandler(enabled = mode !is PlanningMode.Overview) {
-        showDiscardDialog = true
+        if (mode.isForm) showDiscardDialog = true else mode = PlanningMode.Overview
     }
 
     if (showDiscardDialog) {
@@ -138,29 +139,60 @@ fun PlanningScreen(
         )
     }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        ScreenTitle("Planejamento", "Metas simples para transformar o caixa em objetivo")
+    val contentModifier = modifier
+        .fillMaxSize()
+        .padding(16.dp)
 
-        when (val activeMode = mode) {
+    when (val activeMode = mode) {
             PlanningMode.Overview -> PlanningOverview(
                 state = state,
-                onGoalConfig = { mode = PlanningMode.GoalForm },
-                onGoalAdd = { mode = PlanningMode.GoalMovementForm(isAddition = true) },
-                onGoalRemove = { mode = PlanningMode.GoalMovementForm(isAddition = false) },
-                onWeeklyGoal = { mode = PlanningMode.WeeklyForm },
-                onReserveConfig = { mode = PlanningMode.ReserveForm },
-                onReserveAdd = { mode = PlanningMode.ReserveMovementForm(isAddition = true) },
-                onReserveRemove = { mode = PlanningMode.ReserveMovementForm(isAddition = false) },
+                onCommitments = { mode = PlanningMode.Commitments },
+                onGoals = { mode = PlanningMode.Goals },
+                onReserve = { mode = PlanningMode.Reserve },
+                onHistory = { mode = PlanningMode.History },
+                onSettings = { mode = PlanningMode.Settings },
+                modifier = contentModifier,
+            )
+
+            PlanningMode.Commitments -> CommitmentsDetail(
+                state = state,
+                onBack = { mode = PlanningMode.Overview },
                 onNewCommitment = { mode = PlanningMode.CommitmentForm(null) },
                 onEditCommitment = { mode = PlanningMode.CommitmentForm(it) },
                 onDeleteCommitment = { commitmentToDelete = it },
                 onPayCommitment = { commitmentToPay = it },
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
+            )
+
+            PlanningMode.Goals -> GoalsDetail(
+                state = state,
+                onBack = { mode = PlanningMode.Overview },
+                onGoalConfig = { mode = PlanningMode.GoalForm },
+                onGoalAdd = { mode = PlanningMode.GoalMovementForm(isAddition = true) },
+                onGoalRemove = { mode = PlanningMode.GoalMovementForm(isAddition = false) },
+                modifier = contentModifier,
+            )
+
+            PlanningMode.Reserve -> ReserveDetail(
+                state = state,
+                onBack = { mode = PlanningMode.Overview },
+                onReserveConfig = { mode = PlanningMode.ReserveForm },
+                onReserveAdd = { mode = PlanningMode.ReserveMovementForm(isAddition = true) },
+                onReserveRemove = { mode = PlanningMode.ReserveMovementForm(isAddition = false) },
+                modifier = contentModifier,
+            )
+
+            PlanningMode.History -> PlanningHistoryDetail(
+                state = state,
+                onBack = { mode = PlanningMode.Overview },
+                modifier = contentModifier,
+            )
+
+            PlanningMode.Settings -> PlanningSettingsDetail(
+                state = state,
+                onBack = { mode = PlanningMode.Overview },
+                onWeeklyGoal = { mode = PlanningMode.WeeklyForm },
+                modifier = contentModifier,
             )
 
             PlanningMode.GoalForm -> GoalForm(
@@ -170,7 +202,7 @@ fun PlanningScreen(
                     onSaveGoal(name, target, note)
                     mode = PlanningMode.Overview
                 },
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
             )
 
             is PlanningMode.GoalMovementForm -> MovementForm(
@@ -181,7 +213,7 @@ fun PlanningScreen(
                     onAddGoalMovement(if (activeMode.isAddition) value else -value, description, date)
                     mode = PlanningMode.Overview
                 },
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
             )
 
             PlanningMode.WeeklyForm -> WeeklyGoalForm(
@@ -191,7 +223,7 @@ fun PlanningScreen(
                     onSaveWeeklyGoal(target, onlyDailyGoalEntries)
                     mode = PlanningMode.Overview
                 },
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
             )
 
             PlanningMode.ReserveForm -> ReserveForm(
@@ -201,7 +233,7 @@ fun PlanningScreen(
                     onSaveReserve(target)
                     mode = PlanningMode.Overview
                 },
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
             )
 
             is PlanningMode.ReserveMovementForm -> MovementForm(
@@ -212,7 +244,7 @@ fun PlanningScreen(
                     onAddReserveMovement(if (activeMode.isAddition) value else -value, description, date)
                     mode = PlanningMode.Overview
                 },
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
             )
 
             is PlanningMode.CommitmentForm -> CommitmentForm(
@@ -226,35 +258,143 @@ fun PlanningScreen(
                         false
                     }
                 },
-                modifier = Modifier.weight(1f),
+                modifier = contentModifier,
             )
-
-        }
     }
 }
 
 @Composable
 private fun PlanningOverview(
     state: PlanningSummary,
-    onGoalConfig: () -> Unit,
-    onGoalAdd: () -> Unit,
-    onGoalRemove: () -> Unit,
-    onWeeklyGoal: () -> Unit,
-    onReserveConfig: () -> Unit,
-    onReserveAdd: () -> Unit,
-    onReserveRemove: () -> Unit,
+    onCommitments: () -> Unit,
+    onGoals: () -> Unit,
+    onReserve: () -> Unit,
+    onHistory: () -> Unit,
+    onSettings: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { ScreenTitle("Planejamento", "Metas simples para transformar o caixa em objetivo") }
+        item { PlanningSummaryCard(state) }
+        item {
+            PlanningCard {
+                Text("Acessos", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                PlanningShortcutButton("Contas e parcelas", onCommitments)
+                PlanningShortcutButton("Objetivos", onGoals)
+                PlanningShortcutButton("Reserva", onReserve)
+                PlanningShortcutButton("Historico de planejamento", onHistory)
+                PlanningShortcutButton("Configuracoes do planejamento", onSettings)
+            }
+        }
+        item { ProjectionCard(state) }
+    }
+}
+
+@Composable
+private fun CommitmentsDetail(
+    state: PlanningSummary,
+    onBack: () -> Unit,
     onNewCommitment: () -> Unit,
     onEditCommitment: (Commitment) -> Unit,
     onDeleteCommitment: (Commitment) -> Unit,
     onPayCommitment: (Commitment) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    PlanningDetailScaffold("Contas e parcelas", onBack, modifier) {
+        item {
+            CommitmentsCard(
+                commitments = state.commitments,
+                paymentsByCommitment = state.commitmentPayments,
+                onNew = onNewCommitment,
+                onEdit = onEditCommitment,
+                onDelete = onDeleteCommitment,
+                onPay = onPayCommitment,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GoalsDetail(
+    state: PlanningSummary,
+    onBack: () -> Unit,
+    onGoalConfig: () -> Unit,
+    onGoalAdd: () -> Unit,
+    onGoalRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PlanningDetailScaffold("Objetivos", onBack, modifier) {
         item { GoalCard(state.goal, state.goalMovements, onGoalConfig, onGoalAdd, onGoalRemove) }
-        item { WeeklyCard(state, onWeeklyGoal) }
+    }
+}
+
+@Composable
+private fun ReserveDetail(
+    state: PlanningSummary,
+    onBack: () -> Unit,
+    onReserveConfig: () -> Unit,
+    onReserveAdd: () -> Unit,
+    onReserveRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PlanningDetailScaffold("Reserva", onBack, modifier) {
         item { ReserveCard(state, state.reserveMovements, onReserveConfig, onReserveAdd, onReserveRemove) }
-        item { CommitmentsCard(state.commitments, state.commitmentPayments, onNewCommitment, onEditCommitment, onDeleteCommitment, onPayCommitment) }
-        item { ProjectionCard(state) }
+    }
+}
+
+@Composable
+private fun PlanningHistoryDetail(
+    state: PlanningSummary,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val allMovements = (state.goalMovements + state.reserveMovements).sortedByDescending { it.createdAtMillis }
+    val payments = state.commitmentPayments.values.flatten().sortedByDescending { it.paidAtMillis }
+    PlanningDetailScaffold("Historico de planejamento", onBack, modifier) {
+        if (allMovements.isEmpty() && payments.isEmpty()) {
+            item {
+                PlanningCard {
+                    Text("Nenhuma acao de planejamento registrada.", color = LocalMotoUpColors.current.textSecondary)
+                }
+            }
+        } else {
+            if (allMovements.isNotEmpty()) {
+                item {
+                    PlanningCard {
+                        Text("Movimentacoes", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        allMovements.forEach { movement ->
+                            val prefix = if (movement.amountCents >= 0L) "+" else "-"
+                            CompactInfoRow(
+                                "$prefix ${formatMoney(kotlin.math.abs(movement.amountCents))}",
+                                "${movement.description.ifBlank { "Movimento" }} - ${formatDate(movement.createdAtMillis)}",
+                            )
+                        }
+                    }
+                }
+            }
+            if (payments.isNotEmpty()) {
+                item {
+                    PlanningCard {
+                        Text("Pagamentos marcados", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        payments.forEach { payment ->
+                            CompactInfoRow(formatDate(payment.paidAtMillis), "Parcela ${payment.installmentNumber} paga")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlanningSettingsDetail(
+    state: PlanningSummary,
+    onBack: () -> Unit,
+    onWeeklyGoal: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    PlanningDetailScaffold("Configuracoes", onBack, modifier) {
+        item { WeeklyCard(state, onWeeklyGoal) }
     }
 }
 
@@ -411,6 +551,53 @@ private fun ProjectionCard(state: PlanningSummary) {
             },
             color = LocalMotoUpColors.current.textSecondary,
         )
+    }
+}
+
+@Composable
+private fun PlanningSummaryCard(state: PlanningSummary) {
+    val monthPending = state.commitments.count { it.remainingInstallments > 0 && isCurrentMonth(addMonths(it.firstDueMillis, it.paidInstallments)) }
+    val totalPlanned = state.commitments.sumOf { it.installmentCents * it.totalInstallments }
+    val totalPaid = state.commitments.sumOf { it.installmentCents * it.paidInstallments.coerceAtMost(it.totalInstallments) }
+    val remaining = (totalPlanned - totalPaid).coerceAtLeast(0L)
+
+    PlanningCard {
+        Text("Resumo", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+        CompactInfoRow("Contas pendentes do mes", monthPending.toString(), LocalMotoUpColors.current.dailyGoal)
+        CompactInfoRow("Total previsto", formatMoney(totalPlanned))
+        CompactInfoRow("Total pago", formatMoney(totalPaid), LocalMotoUpColors.current.income)
+        CompactInfoRow("Falta pagar", formatMoney(remaining), LocalMotoUpColors.current.expense)
+    }
+}
+
+@Composable
+private fun PlanningShortcutButton(text: String, onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(56.dp),
+        shape = MaterialTheme.shapes.large,
+    ) {
+        Text(text, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun PlanningDetailScaffold(
+    title: String,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: LazyListScope.() -> Unit,
+) {
+    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        item {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                Text(title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onClick = onBack) { Text("Voltar") }
+            }
+        }
+        content()
     }
 }
 
@@ -702,11 +889,26 @@ private fun addMonths(startMillis: Long, months: Int): Long =
         add(Calendar.MONTH, months)
     }.timeInMillis
 
+private val Commitment.remainingInstallments: Int
+    get() = (totalInstallments - paidInstallments.coerceAtMost(totalInstallments)).coerceAtLeast(0)
+
+private fun isCurrentMonth(millis: Long): Boolean {
+    val now = Calendar.getInstance()
+    val date = Calendar.getInstance().apply { timeInMillis = millis }
+    return now.get(Calendar.YEAR) == date.get(Calendar.YEAR) &&
+        now.get(Calendar.MONTH) == date.get(Calendar.MONTH)
+}
+
 private fun formatInput(cents: Long): String =
     if (cents <= 0L) "" else "%.2f".format(Locale.US, cents / 100.0)
 
 private sealed interface PlanningMode {
     data object Overview : PlanningMode
+    data object Commitments : PlanningMode
+    data object Goals : PlanningMode
+    data object Reserve : PlanningMode
+    data object History : PlanningMode
+    data object Settings : PlanningMode
     data object GoalForm : PlanningMode
     data class GoalMovementForm(val isAddition: Boolean) : PlanningMode
     data object WeeklyForm : PlanningMode
@@ -714,3 +916,11 @@ private sealed interface PlanningMode {
     data class ReserveMovementForm(val isAddition: Boolean) : PlanningMode
     data class CommitmentForm(val commitment: Commitment?) : PlanningMode
 }
+
+private val PlanningMode.isForm: Boolean
+    get() = this is PlanningMode.GoalForm ||
+        this is PlanningMode.GoalMovementForm ||
+        this is PlanningMode.WeeklyForm ||
+        this is PlanningMode.ReserveForm ||
+        this is PlanningMode.ReserveMovementForm ||
+        this is PlanningMode.CommitmentForm

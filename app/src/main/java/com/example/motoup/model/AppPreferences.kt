@@ -1,5 +1,7 @@
 package com.example.motoup.model
 
+import com.example.motoup.ocr.OcrAreaConfig
+
 data class AppPreferences(
     val dailyGoalEnabled: Boolean = true,
     val dailyGoalCents: Long = DailyGoalSummary.DEFAULT_TARGET_CENTS,
@@ -17,6 +19,11 @@ data class AppPreferences(
     val streetModeDefaultIncomeCategoryId: Long? = null,
     val streetModeExpenseCategoryIds: Set<Long> = emptySet(),
     val streetModeDefaultExpenseCategoryId: Long? = null,
+    val ocrManualEnabled: Boolean = true,
+    val ocrAutoTriggerEnabled: Boolean = false,
+    val ocrQuickTileEnabled: Boolean = false,
+    val ocrKeepCaptureSessionActive: Boolean = false,
+    val ocrAreaConfig: OcrAreaConfig = OcrAreaConfig.Default,
     val periodFilter: PeriodFilter = defaultPeriodFilter(),
 )
 

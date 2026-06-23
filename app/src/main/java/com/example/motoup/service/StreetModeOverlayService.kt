@@ -3,17 +3,22 @@ package com.example.motoup.service
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.Service
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
 import android.text.InputType
 import android.text.TextWatcher
+import android.util.Log
 import android.view.Gravity
 import android.view.MotionEvent
 import android.view.View
@@ -36,6 +41,12 @@ import com.example.motoup.model.QuickAmountButton
 import com.example.motoup.model.QuickAmountType
 import com.example.motoup.model.TransactionEntity
 import com.example.motoup.model.TransactionType
+import com.example.motoup.ocr.OcrCaptureActivity
+import com.example.motoup.ocr.OcrCaptureCoordinator
+import com.example.motoup.ocr.OcrSettingsManager
+import com.example.motoup.ocr.OcrValueParser
+import com.example.motoup.ocr.PendingOcrSuggestionRepository
+import com.example.motoup.ocr.ScreenCaptureService
 import com.example.motoup.ui.format.formatMoney
 import java.util.Calendar
 import kotlin.math.roundToInt
@@ -47,12 +58,52 @@ class StreetModeOverlayService : Service() {
     private var bubbleX: Int? = null
     private var bubbleY: Int? = null
     private var isShuttingDown = false
+    private var waitingForOcr = false
+
+    private val ocrReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            if (intent?.action != OcrCaptureActivity.ACTION_OCR_RESULT) return
+            waitingForOcr = false
+            val success = intent.getBooleanExtra(OcrCaptureActivity.EXTRA_SUCCESS, false)
+            val rawText = intent.getStringExtra(OcrCaptureActivity.EXTRA_RAW_TEXT).orEmpty()
+            val error = intent.getStringExtra(OcrCaptureActivity.EXTRA_ERROR)
+            val selectedValueCents = intent.getLongExtra(OcrCaptureActivity.EXTRA_VALUE_CENTS, 0L)
+            if (success) {
+                if (rawText.isBlank()) {
+                    Log.d("MotoUpOCR", "OCR sem texto reconhecido")
+                    showOcrConfirmation(rawText, null, "Nao consegui ler texto nessa area. Ajuste a area OCR ou tente novamente.")
+                    return
+                }
+                val parsed = if (selectedValueCents > 0L) {
+                    com.example.motoup.ocr.ParsedMoneyResult(
+                        success = true,
+                        valueInCents = selectedValueCents,
+                        formattedValue = formatMoney(selectedValueCents),
+                        rawText = rawText,
+                        confidence = 0.95f,
+                    )
+                } else {
+                    OcrValueParser.parseRideValue(rawText)
+                }
+                Log.d("MotoUpOCR", "valor detectado: ${parsed.formattedValue ?: parsed.reason}")
+                showOcrConfirmation(
+                    rawText,
+                    parsed.valueInCents,
+                    if (parsed.success) null else "Texto encontrado, mas nenhum valor foi identificado. Voce pode editar manualmente.",
+                )
+            } else {
+                Log.e("MotoUpOCR", "erro de OCR: $error")
+                showOcrConfirmation(rawText, null, error ?: "Nao consegui capturar a tela. Tente novamente.")
+            }
+        }
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
         super.onCreate()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        registerOcrReceiver()
         startForeground(NOTIFICATION_ID, buildNotification())
         if (Settings.canDrawOverlays(this)) {
             showBubble()
@@ -65,6 +116,7 @@ class StreetModeOverlayService : Service() {
         isShuttingDown = true
         removeForm()
         removeBubble()
+        runCatching { unregisterReceiver(ocrReceiver) }
         super.onDestroy()
     }
 
@@ -136,6 +188,11 @@ class StreetModeOverlayService : Service() {
 
     private fun showForm() {
         if (formView != null) return
+        PendingOcrSuggestionRepository(this).getPendingSuggestion()?.let { pending ->
+            removeBubble()
+            showOcrConfirmation(pending.rawOcrText, pending.detectedValueInCents, "Valor detectado: ${pending.formattedValue}")
+            return
+        }
         removeBubble()
         val colors = streetColors()
         val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
@@ -278,6 +335,12 @@ class StreetModeOverlayService : Service() {
             setTextColor(colors.textSecondary)
             setPadding(dp(8), dp(10), dp(8), dp(6))
         }
+        val readScreenButton = Button(this).apply {
+            text = "Ler tela"
+            textSize = 15f
+            setTextColor(colors.textPrimary)
+            background = roundedDrawable(colors.cardSecondary, dp(16), colors.border, 1)
+        }
 
         container.addView(title, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
         if (allowExpenses) container.addView(typeRow, LinearLayout.LayoutParams.WRAP_CONTENT.withTopMargin(dp(10)))
@@ -286,6 +349,7 @@ class StreetModeOverlayService : Service() {
         goalStats?.let { container.addView(it, matchWidthWrapContentWithTopMargin(dp(10))) }
         container.addView(categoryLabel, LinearLayout.LayoutParams.WRAP_CONTENT.withTopMargin(dp(12)))
         container.addView(categoryButton, dp(48).withTopMargin(dp(6)))
+        container.addView(readScreenButton, dp(48).withTopMargin(dp(12)))
         container.addView(saveButton, dp(52).withTopMargin(dp(14)))
         container.addView(closeButton, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
 
@@ -310,6 +374,10 @@ class StreetModeOverlayService : Service() {
             hideKeyboard(amountInput)
             removeForm(animated = true)
         }
+        readScreenButton.setOnClickListener {
+            hideKeyboard(amountInput)
+            startOcrFlow()
+        }
 
         val params = overlayParams(width = dp(292), height = WindowManager.LayoutParams.WRAP_CONTENT).apply {
             gravity = Gravity.TOP or Gravity.START
@@ -331,7 +399,171 @@ class StreetModeOverlayService : Service() {
         }
     }
 
-    private fun saveStreetTransaction(type: TransactionType, amountCents: Long, category: CategoryEntity) {
+    private fun showOcrConfirmation(rawText: String, initialCents: Long?, reason: String?) {
+        removeBubble()
+        removeForm()
+        val colors = streetColors()
+        val category = loadStreetCategories(TransactionType.INCOME).firstOrNull()
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(16), dp(16), dp(16), dp(12))
+            alpha = 0f
+            background = roundedDrawable(colors.card, dp(22), colors.border, 1)
+        }
+        val title = TextView(this).apply {
+            text = if (initialCents != null) "Valor detectado" else "Nao consegui detectar o valor"
+            textSize = 19f
+            setTextColor(colors.textPrimary)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        }
+        val amountInput = EditText(this).apply {
+            hint = "R$ 12,90"
+            textSize = 24f
+            setTextColor(colors.textPrimary)
+            setHintTextColor(colors.textSecondary)
+            inputType = InputType.TYPE_CLASS_NUMBER
+            setSingleLine(true)
+            setPadding(dp(14), dp(8), dp(14), dp(8))
+            background = roundedDrawable(colors.cardSecondary, dp(14), colors.border, 1)
+            addTextChangedListener(MoneyMachineTextWatcher(this))
+            initialCents?.let { setMoneyMachineCents(it) }
+        }
+        val rawTextView = TextView(this).apply {
+            text = "Texto reconhecido:\n${rawText.ifBlank { reason ?: "Sem texto reconhecido" }}"
+            textSize = 12f
+            setTextColor(colors.textSecondary)
+            setPadding(dp(12), dp(10), dp(12), dp(10))
+            background = roundedDrawable(colors.cardSecondary, dp(12), colors.border, 1)
+        }
+        val saveButton = Button(this).apply {
+            text = "Salvar"
+            textSize = 16f
+            setTextColor(colors.onPrimary)
+            background = roundedDrawable(colors.primary, dp(16))
+        }
+        val retryButton = Button(this).apply {
+            text = "Tentar novamente"
+            textSize = 14f
+            setTextColor(colors.textPrimary)
+            background = roundedDrawable(colors.cardSecondary, dp(16), colors.border, 1)
+        }
+        val configButton = Button(this).apply {
+            text = "Configurar area OCR"
+            textSize = 14f
+            setTextColor(colors.textPrimary)
+            background = roundedDrawable(colors.cardSecondary, dp(16), colors.border, 1)
+        }
+        val cancelButton = TextView(this).apply {
+            text = "Cancelar"
+            textSize = 15f
+            gravity = Gravity.CENTER
+            setTextColor(colors.textSecondary)
+            setPadding(dp(8), dp(10), dp(8), dp(6))
+        }
+        container.addView(title, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        reason?.let {
+            container.addView(TextView(this).apply {
+                text = it
+                textSize = 13f
+                setTextColor(colors.textSecondary)
+            }, matchWidthWrapContentWithTopMargin(dp(8)))
+        }
+        container.addView(amountInput, dp(58).withTopMargin(dp(12)))
+        container.addView(rawTextView, matchWidthWrapContentWithTopMargin(dp(10)))
+        container.addView(saveButton, dp(52).withTopMargin(dp(12)))
+        container.addView(retryButton, dp(48).withTopMargin(dp(8)))
+        if (initialCents == null) container.addView(configButton, dp(48).withTopMargin(dp(8)))
+        container.addView(cancelButton, LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+
+        saveButton.setOnClickListener {
+            val cents = amountInput.currentMoneyCents()
+            if (cents <= 0L) {
+                Toast.makeText(this, "Informe um valor valido", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            val selectedCategory = category
+            if (selectedCategory == null) {
+                Toast.makeText(this, "Nenhuma categoria de entrada encontrada", Toast.LENGTH_SHORT).show()
+                return@setOnClickListener
+            }
+            saveStreetTransaction(TransactionType.INCOME, cents, selectedCategory, "Registro via OCR - Modo Rua")
+            PendingOcrSuggestionRepository(this).clearPendingSuggestion()
+            Log.d("MotoUpOCR", "Sugestao salva")
+            Log.d("MotoUpOCR", "lancamento salvo: ${formatMoney(cents)}")
+            Toast.makeText(this, "Entrada registrada", Toast.LENGTH_SHORT).show()
+            hideKeyboard(amountInput)
+            removeForm(animated = true)
+        }
+        retryButton.setOnClickListener {
+            PendingOcrSuggestionRepository(this).clearPendingSuggestion()
+            hideKeyboard(amountInput)
+            startOcrFlow()
+        }
+        configButton.setOnClickListener {
+            hideKeyboard(amountInput)
+            Log.d("MotoUpOCR", "abrindo configuracao de area OCR")
+            removeForm(animated = true)
+            startActivity(Intent(this, com.example.motoup.MainActivity::class.java).apply {
+                action = com.example.motoup.MainActivity.ACTION_OPEN_OCR_SETTINGS
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP
+            })
+        }
+        cancelButton.setOnClickListener {
+            PendingOcrSuggestionRepository(this).clearPendingSuggestion()
+            Log.d("MotoUpOCR", "leitura cancelada")
+            hideKeyboard(amountInput)
+            removeForm(animated = true)
+        }
+
+        val params = overlayParams(width = dp(312), height = WindowManager.LayoutParams.WRAP_CONTENT).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = resources.displayMetrics.widthPixels - dp(330)
+            y = dp(150)
+            flags = overlayFlags(focusable = true)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+        }
+        if (addOverlayView(container, params)) {
+            formView = container
+            container.animate().alpha(1f).setDuration(140L).start()
+            amountInput.post { amountInput.requestFocus() }
+        } else {
+            showBubble()
+        }
+    }
+
+    private fun startOcrFlow() {
+        Log.d("MotoUpOCR", "Ler tela acionado")
+        if (!OcrSettingsManager(this).isManualOcrEnabled()) {
+            Toast.makeText(this, "OCR manual desativado nas configuracoes", Toast.LENGTH_SHORT).show()
+            return
+        }
+        showPrivacyNoticeIfNeeded()
+        waitingForOcr = true
+        removeFormForOcr()
+        removeBubble()
+        val hasActiveSession = ScreenCaptureService.isSessionActive()
+        Log.d("MotoUpOCR", "Sessao MediaProjection ativa: $hasActiveSession")
+        Log.d("MotoUpOCR", "Popup fechado, aguardando captura")
+        OcrCaptureCoordinator.triggerFromManualStreetMode(this)
+    }
+
+    private fun showPrivacyNoticeIfNeeded() {
+        val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
+        if (prefs.getBoolean("ocr_privacy_notice_seen", false)) return
+        Toast.makeText(
+            this,
+            "A leitura de tela captura apenas uma imagem quando voce toca em Ler tela. Confirme os dados antes de salvar.",
+            Toast.LENGTH_LONG,
+        ).show()
+        prefs.edit().putBoolean("ocr_privacy_notice_seen", true).apply()
+    }
+
+    private fun saveStreetTransaction(
+        type: TransactionType,
+        amountCents: Long,
+        category: CategoryEntity,
+        description: String = "Modo Rua",
+    ) {
         val db = MotoUpDatabase(applicationContext).writableDatabase
         db.beginTransaction()
         try {
@@ -341,7 +573,7 @@ class StreetModeOverlayService : Service() {
                     categoryId = category.id,
                     categoryName = category.name,
                     amountCents = amountCents,
-                    description = "Modo Rua",
+                    description = description,
                     createdAtMillis = System.currentTimeMillis(),
                     countsForDailyGoal = type == TransactionType.INCOME,
                 )
@@ -407,6 +639,16 @@ class StreetModeOverlayService : Service() {
 
     private fun loadLongSet(stored: String?): Set<Long> =
         stored?.split(",")?.mapNotNull { it.toLongOrNull() }?.toSet().orEmpty()
+
+    private fun registerOcrReceiver() {
+        val filter = IntentFilter(OcrCaptureActivity.ACTION_OCR_RESULT)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            registerReceiver(ocrReceiver, filter, RECEIVER_NOT_EXPORTED)
+        } else {
+            @Suppress("DEPRECATION")
+            registerReceiver(ocrReceiver, filter)
+        }
+    }
 
     private fun buildGoalStatsView(colors: StreetColors): LinearLayout? {
         val prefs = getSharedPreferences("motoup_preferences", Context.MODE_PRIVATE)
@@ -584,13 +826,19 @@ class StreetModeOverlayService : Service() {
                 .setDuration(120L)
                 .withEndAction {
                     runCatching { windowManager.removeView(view) }
-                    if (!isShuttingDown) showBubble()
+                    if (!isShuttingDown && !waitingForOcr) showBubble()
                 }
                 .start()
             return
         }
         runCatching { windowManager.removeView(view) }
-        if (!isShuttingDown) showBubble()
+        if (!isShuttingDown && !waitingForOcr) showBubble()
+    }
+
+    private fun removeFormForOcr() {
+        val view = formView
+        formView = null
+        view?.let { runCatching { windowManager.removeView(it) } }
     }
 
     private fun hideKeyboard(view: View) {

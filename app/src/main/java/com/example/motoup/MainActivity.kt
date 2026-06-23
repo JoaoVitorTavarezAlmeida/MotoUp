@@ -47,6 +47,7 @@ import com.example.motoup.ui.screens.MaintenanceScreen
 import com.example.motoup.ui.screens.NotificationsScreen
 import com.example.motoup.ui.screens.PlanningScreen
 import com.example.motoup.ui.screens.PreferencesScreen
+import com.example.motoup.ui.screens.PreferencesSection
 import com.example.motoup.ui.screens.SummaryScreen
 import com.example.motoup.ui.screens.TransactionFormScreen
 import com.example.motoup.ui.theme.LocalMotoUpColors
@@ -60,8 +61,11 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
+    private var openOcrSettingsRequest by mutableStateOf(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        openOcrSettingsRequest = intent?.action == ACTION_OPEN_OCR_SETTINGS
         enableEdgeToEdge()
         val viewModel = ViewModelProvider(this)[MotoUpViewModel::class.java]
         val maintenanceViewModel = ViewModelProvider(this)[MaintenanceViewModel::class.java]
@@ -70,9 +74,28 @@ class MainActivity : ComponentActivity() {
         val preferencesViewModel = ViewModelProvider(this)[PreferencesViewModel::class.java]
         setContent {
             MOTOUPTheme(themeMode = preferencesViewModel.preferences.themeMode) {
-                MotoUpApp(viewModel, maintenanceViewModel, planningViewModel, notificationViewModel, preferencesViewModel)
+                MotoUpApp(
+                    viewModel,
+                    maintenanceViewModel,
+                    planningViewModel,
+                    notificationViewModel,
+                    preferencesViewModel,
+                    openOcrSettingsRequest = openOcrSettingsRequest,
+                    onOpenOcrSettingsConsumed = { openOcrSettingsRequest = false },
+                )
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        if (intent.action == ACTION_OPEN_OCR_SETTINGS) {
+            openOcrSettingsRequest = true
+        }
+    }
+
+    companion object {
+        const val ACTION_OPEN_OCR_SETTINGS = "com.example.motoup.OPEN_OCR_SETTINGS"
     }
 }
 
@@ -83,6 +106,8 @@ fun MotoUpApp(
     planningViewModel: PlanningViewModel,
     notificationViewModel: AppNotificationViewModel,
     preferencesViewModel: PreferencesViewModel,
+    openOcrSettingsRequest: Boolean = false,
+    onOpenOcrSettingsConsumed: () -> Unit = {},
 ) {
     val uiState = viewModel.uiState
     val maintenanceState = maintenanceViewModel.uiState
@@ -97,6 +122,7 @@ fun MotoUpApp(
     var currentDestination by remember { mutableStateOf(AppDestination.HOME) }
     var formMode by remember { mutableStateOf<FormMode?>(null) }
     var showPreferences by remember { mutableStateOf(false) }
+    var preferencesInitialSection by remember { mutableStateOf(PreferencesSection.Overview) }
     var showNotifications by remember { mutableStateOf(false) }
     var showDiscardTransactionDialog by remember { mutableStateOf(false) }
     var isHomeRefreshing by remember { mutableStateOf(false) }
@@ -105,6 +131,16 @@ fun MotoUpApp(
 
     fun refreshFinancialData() {
         viewModel.refreshFinancialData(preferences)
+    }
+
+    LaunchedEffect(openOcrSettingsRequest) {
+        if (openOcrSettingsRequest) {
+            preferencesInitialSection = PreferencesSection.OcrArea
+            showPreferences = true
+            showNotifications = false
+            formMode = null
+            onOpenOcrSettingsConsumed()
+        }
     }
 
     fun setReportPeriod(period: PeriodFilter) {
@@ -378,6 +414,7 @@ fun MotoUpApp(
                     },
                     onBack = { showPreferences = false },
                     modifier = contentModifier,
+                    initialSection = preferencesInitialSection,
                 )
             } else if (activeForm != null) {
                 val existing = activeForm.transactionId?.let { viewModel.getTransaction(it) }
@@ -417,7 +454,10 @@ fun MotoUpApp(
                         streetModeEnabled = preferences.streetModeEnabled,
                         onNewTransaction = { formMode = FormMode(type = it) },
                         onOpenNotifications = { showNotifications = true },
-                        onOpenPreferences = { showPreferences = true },
+                        onOpenPreferences = {
+                            preferencesInitialSection = PreferencesSection.Overview
+                            showPreferences = true
+                        },
                         onToggleStreetMode = ::setStreetModeEnabled,
                         isRefreshing = isHomeRefreshing,
                         onRefresh = ::refreshHomeFromGesture,

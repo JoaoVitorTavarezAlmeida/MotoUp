@@ -9,6 +9,7 @@ import com.example.motoup.dao.TransactionDao
 import com.example.motoup.database.MotoUpDatabase
 import com.example.motoup.model.CategoryEntity
 import com.example.motoup.model.DateRange
+import com.example.motoup.model.FuelConsumptionCalculator
 import com.example.motoup.model.FuelRecord
 import com.example.motoup.model.MaintenanceCare
 import com.example.motoup.model.MaintenanceHistoryItem
@@ -92,7 +93,7 @@ class MaintenanceRepository(context: Context) {
             val transactionDao = TransactionDao(db)
             val previous = if (record.id > 0) fuelDao.getById(record.id) else null
             val previousTransaction = previous?.transactionId?.let { transactionDao.getById(it) }
-            if (previous == null && fuelDao.maxKm() > record.currentKm) return false
+            if (previous == null && fuelDao.maxKm() >= record.currentKm) return false
 
             if (previous != null) undoStack.addLast(MaintenanceUndoAction.UpdatedFuel(previous, previousTransaction))
 
@@ -308,17 +309,16 @@ class MaintenanceRepository(context: Context) {
         }
 
     private fun recalculateFuelAverages(fuelDao: FuelRecordDao) {
-        var previousKm: Long? = null
-        fuelDao.getAllAscending().forEach { record ->
-            val traveled = previousKm?.let { record.currentKm - it }
-            val average = traveled?.let {
-                if (it > 0 && record.litersMilli > 0) it / (record.litersMilli / 1000.0) else null
-            }
-            val costPerKm = traveled?.let {
-                if (it > 0) record.totalCents / it else null
-            }
-            fuelDao.updateCalculatedCosts(record.id, average, costPerKm)
-            previousKm = record.currentKm
+        FuelConsumptionCalculator.recalculate(fuelDao.getAllAscending()).forEach { update ->
+            fuelDao.updateCalculatedConsumption(
+                recordId = update.recordId,
+                average = update.averageKmPerLiter,
+                costPerKmCents = update.costPerKmCents,
+                calculatedDistanceKm = update.calculatedDistanceKm,
+                litersUsedInCalculationMilli = update.litersUsedInCalculationMilli,
+                previousFuelRecordId = update.previousFuelRecordId,
+                isConsumptionCalculated = update.isConsumptionCalculated,
+            )
         }
     }
 

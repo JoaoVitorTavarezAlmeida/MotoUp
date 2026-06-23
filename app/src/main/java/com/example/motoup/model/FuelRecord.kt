@@ -11,5 +11,9 @@ data class FuelRecord(
     val createdAtMillis: Long,
     val averageKmPerLiter: Double?,
     val costPerKmCents: Long?,
+    val calculatedDistanceKm: Long? = null,
+    val litersUsedInCalculationMilli: Long? = null,
+    val previousFuelRecordId: Long? = null,
+    val isConsumptionCalculated: Boolean = false,
     val transactionId: Long?,
 )

@@ -1,3 +1,5 @@
 <resources>
     <string name="app_name">MotoUp</string>
+    <string name="ocr_trigger_accessibility_label">MotoUp OCR por gatilho</string>
+    <string name="ocr_trigger_accessibility_description">Detecta mudancas em apps autorizados para acionar OCR manualmente configurado, sem ler textos por acessibilidade.</string>
 </resources>

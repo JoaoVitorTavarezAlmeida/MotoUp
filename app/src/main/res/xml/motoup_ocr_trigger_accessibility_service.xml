@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeWindowContentChanged|typeWindowStateChanged|typeWindowsChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagReportViewIds"
+    android:canRetrieveWindowContent="false"
+    android:description="@string/ocr_trigger_accessibility_description"
+    android:notificationTimeout="400"
+    android:packageNames="com.app99.driver,com.ubercab.driver,com.ifood.entregador,com.lalamove.driver" />

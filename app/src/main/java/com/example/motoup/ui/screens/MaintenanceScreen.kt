@@ -337,7 +337,7 @@ private fun FuelForm(
                 else if (parsedTotal == null) error = "Informe o valor pago."
                 else if (parsedDate == null) error = "Informe a data no formato dd/mm/aaaa."
                 else if (!onSave(parsedKm, parsedLiters, parsedTotal, fuelType, station, note, parsedDate, addToCash)) {
-                    error = "Km atual nao pode ser menor que o abastecimento anterior."
+                    error = "A quilometragem atual precisa ser maior que a do abastecimento anterior."
                 }
             },
             onCancel = onCancel,
@@ -399,8 +399,20 @@ private fun FuelRow(record: FuelRecord, onEdit: (FuelRecord) -> Unit, onDelete: 
         CompactInfoRow("Valor", formatMoney(record.totalCents))
         CompactInfoRow("Km", "${record.currentKm} km")
         CompactInfoRow("Litros", formatLiters(record.litersMilli))
-        CompactInfoRow("Media", formatAverageKmPerLiter(record.averageKmPerLiter))
-        record.costPerKmCents?.let { CompactInfoRow("Custo/km", formatMoney(it)) }
+        if (record.isConsumptionCalculated && record.calculatedDistanceKm != null && record.litersUsedInCalculationMilli != null) {
+            CompactInfoRow("Media", formatAverageKmPerLiter(record.averageKmPerLiter))
+            Text(
+                "Trecho calculado: ${record.calculatedDistanceKm} km com ${formatLiters(record.litersUsedInCalculationMilli)} = ${formatAverageKmPerLiter(record.averageKmPerLiter)}",
+                color = LocalMotoUpColors.current.textSecondary,
+            )
+            record.costPerKmCents?.let { CompactInfoRow("Custo/km", formatMoney(it)) }
+        } else {
+            CompactInfoRow("Media", "aguardando proximo abastecimento")
+            Text(
+                "Este abastecimento sera usado para calcular a media no proximo abastecimento.",
+                color = LocalMotoUpColors.current.textSecondary,
+            )
+        }
         if (record.station.isNotBlank()) Text(record.station, color = LocalMotoUpColors.current.textSecondary)
         Text(formatDateTime(record.createdAtMillis), style = MaterialTheme.typography.bodySmall, color = LocalMotoUpColors.current.textSecondary)
         ActionRow(onEdit = { onEdit(record) }, onDelete = { onDelete(record) })

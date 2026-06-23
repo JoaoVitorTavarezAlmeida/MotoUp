@@ -48,6 +48,9 @@ class MotoUpDatabase(context: Context) : SQLiteOpenHelper(
             db.execSQL("ALTER TABLE fuel_records ADD COLUMN station TEXT NOT NULL DEFAULT ''")
             db.execSQL("ALTER TABLE fuel_records ADD COLUMN cost_per_km_cents INTEGER")
         }
+        if (oldVersion < 10) {
+            addFuelConsumptionColumns(db)
+        }
     }
 
     private fun createCashTables(db: SQLiteDatabase) {
@@ -91,6 +94,10 @@ class MotoUpDatabase(context: Context) : SQLiteOpenHelper(
                 created_at_millis INTEGER NOT NULL,
                 average_km_per_liter REAL,
                 cost_per_km_cents INTEGER,
+                calculated_distance_km INTEGER,
+                liters_used_in_calculation_milli INTEGER,
+                previous_fuel_record_id INTEGER,
+                is_consumption_calculated INTEGER NOT NULL DEFAULT 0,
                 transaction_id INTEGER
             )
             """.trimIndent()
@@ -220,6 +227,13 @@ class MotoUpDatabase(context: Context) : SQLiteOpenHelper(
         db.execSQL("DROP TABLE IF EXISTS planned_expenses")
     }
 
+    private fun addFuelConsumptionColumns(db: SQLiteDatabase) {
+        db.execSQL("ALTER TABLE fuel_records ADD COLUMN calculated_distance_km INTEGER")
+        db.execSQL("ALTER TABLE fuel_records ADD COLUMN liters_used_in_calculation_milli INTEGER")
+        db.execSQL("ALTER TABLE fuel_records ADD COLUMN previous_fuel_record_id INTEGER")
+        db.execSQL("ALTER TABLE fuel_records ADD COLUMN is_consumption_calculated INTEGER NOT NULL DEFAULT 0")
+    }
+
     private fun seedCategories(db: SQLiteDatabase) {
         val income = listOf("Corrida", "Entrega", "Venda extra", "Gorjeta", "Outro")
         val expense = listOf("Gasolina", "Óleo", "Manutenção", "Alimentação", "Dívida", "Outro")
@@ -237,6 +251,6 @@ class MotoUpDatabase(context: Context) : SQLiteOpenHelper(
 
     companion object {
         private const val DATABASE_NAME = "motoup.db"
-        private const val DATABASE_VERSION = 9
+        private const val DATABASE_VERSION = 10
     }
 }

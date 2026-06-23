@@ -1,16 +1,27 @@
 package com.example.motoup.ui.screens
 
 import androidx.activity.compose.BackHandler
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -27,16 +38,26 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.motoup.model.AppPreferences
 import com.example.motoup.model.AppThemeMode
@@ -44,13 +65,22 @@ import com.example.motoup.model.CategoryEntity
 import com.example.motoup.model.QuickAmountButton
 import com.example.motoup.model.QuickAmountType
 import com.example.motoup.model.TransactionType
+import com.example.motoup.ocr.OcrAreaConfig
+import com.example.motoup.ocr.OcrBitmapCropper
+import com.example.motoup.ocr.OcrManager
+import com.example.motoup.ocr.OcrValueParser
+import com.example.motoup.ocr.PendingOcrSuggestionRepository
+import com.example.motoup.ocr.ScreenCaptureService
 import com.example.motoup.ui.components.MotoUpSelectableChip
+import com.example.motoup.ui.format.formatMoney
 import com.example.motoup.ui.components.ReportPeriodSelector
 import com.example.motoup.ui.components.ScreenTitle
 import com.example.motoup.ui.format.parseMoneyToCents
 import com.example.motoup.ui.theme.LocalMotoUpColors
 import java.util.Calendar
+import java.io.File
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private val weekDays = listOf(
     Calendar.MONDAY to "Seg",
@@ -71,9 +101,11 @@ fun PreferencesScreen(
     onSave: (AppPreferences) -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
+    initialSection: PreferencesSection = PreferencesSection.Overview,
 ) {
     val appColors = LocalMotoUpColors.current
-    var section by remember { mutableStateOf(PreferencesSection.Overview) }
+    val context = LocalContext.current
+    var section by remember(initialSection) { mutableStateOf(initialSection) }
     var dailyGoalEnabled by remember(preferences) { mutableStateOf(preferences.dailyGoalEnabled) }
     var dailyGoalValue by remember(preferences) { mutableStateOf(formatInput(preferences.dailyGoalCents)) }
     var activeWeekDays by remember(preferences) { mutableStateOf(preferences.activeWeekDays) }
@@ -92,6 +124,11 @@ fun PreferencesScreen(
     var streetDefaultIncomeCategoryId by remember(preferences) { mutableStateOf(preferences.streetModeDefaultIncomeCategoryId) }
     var streetExpenseCategoryIds by remember(preferences) { mutableStateOf(preferences.streetModeExpenseCategoryIds) }
     var streetDefaultExpenseCategoryId by remember(preferences) { mutableStateOf(preferences.streetModeDefaultExpenseCategoryId) }
+    var ocrManualEnabled by remember(preferences) { mutableStateOf(preferences.ocrManualEnabled) }
+    var ocrAutoTriggerEnabled by remember(preferences) { mutableStateOf(preferences.ocrAutoTriggerEnabled) }
+    var ocrQuickTileEnabled by remember(preferences) { mutableStateOf(preferences.ocrQuickTileEnabled) }
+    var ocrKeepCaptureSessionActive by remember(preferences) { mutableStateOf(preferences.ocrKeepCaptureSessionActive) }
+    var ocrAreaConfig by remember(preferences) { mutableStateOf(preferences.ocrAreaConfig.sanitize()) }
     var error by remember { mutableStateOf<String?>(null) }
     var showDiscardDialog by remember { mutableStateOf(false) }
 
@@ -112,6 +149,11 @@ fun PreferencesScreen(
         streetDefaultIncomeCategoryId != preferences.streetModeDefaultIncomeCategoryId ||
         streetExpenseCategoryIds != preferences.streetModeExpenseCategoryIds ||
         streetDefaultExpenseCategoryId != preferences.streetModeDefaultExpenseCategoryId ||
+        ocrManualEnabled != preferences.ocrManualEnabled ||
+        ocrAutoTriggerEnabled != preferences.ocrAutoTriggerEnabled ||
+        ocrQuickTileEnabled != preferences.ocrQuickTileEnabled ||
+        ocrKeepCaptureSessionActive != preferences.ocrKeepCaptureSessionActive ||
+        ocrAreaConfig.sanitize() != preferences.ocrAreaConfig.sanitize() ||
         periodFilter != preferences.periodFilter
 
     BackHandler {
@@ -148,6 +190,7 @@ fun PreferencesScreen(
             PreferenceShortcut("Lancamentos", "Confirmacoes e comportamento do caixa") { section = PreferencesSection.Launches }
             PreferenceShortcut("Botoes rapidos", "Valores, quantidade e tipo + ou -") { section = PreferencesSection.QuickButtons }
             PreferenceShortcut("Modo Rua", "Entradas, saidas, estatisticas e popup") { section = PreferencesSection.StreetMode }
+            PreferenceShortcut("Area de leitura OCR", "Recorte usado pelo botao Ler tela") { section = PreferencesSection.OcrArea }
             PreferenceShortcut("Categorias do Modo Rua", "Visiveis e padroes de entrada e saida") { section = PreferencesSection.StreetCategories }
             PreferenceShortcut("Meta diaria", "Valor da meta e dias validos") { section = PreferencesSection.DailyGoal }
             PreferenceShortcut("Resumo e filtros", "Periodo padrao e filtros") { section = PreferencesSection.Reports }
@@ -213,6 +256,40 @@ fun PreferencesScreen(
                 SwitchRow("Mostrar barra de progresso da meta", streetModeShowGoalProgressBar) { streetModeShowGoalProgressBar = it }
                 SwitchRow("Mostrar valor da meta", streetModeShowGoalValue) { streetModeShowGoalValue = it }
                 SwitchRow("Mostrar botoes rapidos no popup", quickButtonsShowInStreetMode) { quickButtonsShowInStreetMode = it }
+                Text("OCR", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                SwitchRow("Ativar OCR manual no Modo Rua", ocrManualEnabled) { ocrManualEnabled = it }
+                SwitchRow("Ativar OCR automatico por gatilho", ocrAutoTriggerEnabled) { ocrAutoTriggerEnabled = it }
+                SwitchRow("Ativar botao na barra rapida", ocrQuickTileEnabled) { ocrQuickTileEnabled = it }
+                SwitchRow("Manter sessao de captura ativa", ocrKeepCaptureSessionActive) { ocrKeepCaptureSessionActive = it }
+                Text(
+                    "O MotoUp so captura quando voce toca em Ler tela ou quando o OCR por gatilho esta ativado para app autorizado. As imagens nao sao salvas permanentemente. Sempre confirme o valor antes de salvar.",
+                    color = appColors.textSecondary,
+                )
+                Text(
+                    "Para economizar bateria, o OCR por gatilho nao inicia captura sozinho: ele exige app autorizado aberto, debounce e sessao de captura ativa.",
+                    color = appColors.textSecondary,
+                )
+                OutlinedButton(onClick = { section = PreferencesSection.OcrArea }, modifier = Modifier.fillMaxWidth()) {
+                    Text("Configurar area OCR")
+                }
+                OutlinedButton(
+                    onClick = { PendingOcrSuggestionRepository(context).clearPendingSuggestion() },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text("Limpar sugestao pendente")
+                }
+            }
+            PreferencesSection.OcrArea -> PreferenceCard("Area de leitura OCR") {
+                OcrAreaEditor(
+                    config = ocrAreaConfig,
+                    onConfigChange = { ocrAreaConfig = it.sanitize() },
+                    onSaveArea = {
+                        val safe = ocrAreaConfig.sanitize()
+                        onSave(preferences.copy(ocrAreaConfig = safe))
+                        section = PreferencesSection.Overview
+                    },
+                    onCancel = { section = PreferencesSection.Overview },
+                )
             }
             PreferencesSection.StreetCategories -> PreferenceCard("Categorias do Modo Rua") {
                 StreetCategoryEditor(
@@ -277,6 +354,9 @@ fun PreferencesScreen(
                         error = "Confira os valores dos botoes rapidos."
                     } else {
                         error = null
+                        if (!ocrKeepCaptureSessionActive) {
+                            ScreenCaptureService.stopSession(context)
+                        }
                         onSave(
                             AppPreferences(
                                 dailyGoalEnabled = dailyGoalEnabled,
@@ -295,6 +375,11 @@ fun PreferencesScreen(
                                 streetModeDefaultIncomeCategoryId = streetDefaultIncomeCategoryId?.takeIf { it in streetIncomeCategoryIds || streetIncomeCategoryIds.isEmpty() },
                                 streetModeExpenseCategoryIds = streetExpenseCategoryIds,
                                 streetModeDefaultExpenseCategoryId = streetDefaultExpenseCategoryId?.takeIf { it in streetExpenseCategoryIds || streetExpenseCategoryIds.isEmpty() },
+                                ocrManualEnabled = ocrManualEnabled,
+                                ocrAutoTriggerEnabled = ocrAutoTriggerEnabled,
+                                ocrQuickTileEnabled = ocrQuickTileEnabled,
+                                ocrKeepCaptureSessionActive = ocrKeepCaptureSessionActive,
+                                ocrAreaConfig = ocrAreaConfig.sanitize(),
                                 periodFilter = periodFilter,
                             )
                         )
@@ -462,6 +547,250 @@ private fun StreetCategoryEditor(
 }
 
 @Composable
+private fun OcrAreaEditor(
+    config: OcrAreaConfig,
+    onConfigChange: (OcrAreaConfig) -> Unit,
+    onSaveArea: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    val appColors = LocalMotoUpColors.current
+    val context = LocalContext.current
+    var boxSize by remember { mutableStateOf(IntSize.Zero) }
+    val density = LocalDensity.current
+    val safe = config.sanitize()
+    var referenceBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isTesting by remember { mutableStateOf(false) }
+    var testRawText by remember { mutableStateOf<String?>(null) }
+    var testValueText by remember { mutableStateOf<String?>(null) }
+    var testError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        val file = File(context.cacheDir, ScreenCaptureService.LATEST_SCREENSHOT_FILE)
+        referenceBitmap = if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+    }
+
+    fun update(next: OcrAreaConfig) {
+        onConfigChange(next.sanitize())
+    }
+
+    fun moveBy(dx: Float, dy: Float) {
+        update(safe.copy(xPercent = safe.xPercent + dx, yPercent = safe.yPercent + dy))
+    }
+
+    fun resizeBy(dw: Float, dh: Float) {
+        update(safe.copy(widthPercent = safe.widthPercent + dw, heightPercent = safe.heightPercent + dh))
+    }
+
+    fun resizeFromCorner(corner: OcrHandle, dx: Float, dy: Float) {
+        val next = when (corner) {
+            OcrHandle.TopStart -> safe.copy(
+                xPercent = safe.xPercent + dx,
+                yPercent = safe.yPercent + dy,
+                widthPercent = safe.widthPercent - dx,
+                heightPercent = safe.heightPercent - dy,
+            )
+            OcrHandle.TopEnd -> safe.copy(
+                yPercent = safe.yPercent + dy,
+                widthPercent = safe.widthPercent + dx,
+                heightPercent = safe.heightPercent - dy,
+            )
+            OcrHandle.BottomStart -> safe.copy(
+                xPercent = safe.xPercent + dx,
+                widthPercent = safe.widthPercent - dx,
+                heightPercent = safe.heightPercent + dy,
+            )
+            OcrHandle.BottomEnd -> safe.copy(
+                widthPercent = safe.widthPercent + dx,
+                heightPercent = safe.heightPercent + dy,
+            )
+        }
+        update(next)
+    }
+
+    fun testReading() {
+        val bitmap = referenceBitmap
+        if (bitmap == null) {
+            testRawText = null
+            testValueText = null
+            testError = "Capture uma tela pelo Modo Rua antes de testar a leitura."
+            return
+        }
+        isTesting = true
+        testError = null
+        testRawText = null
+        testValueText = null
+        val cropped = OcrBitmapCropper.cropBitmapByPercent(bitmap, safe)
+        OcrManager().recognizeDetailed(
+            bitmap = cropped,
+            onSuccess = { rawText, lines ->
+                cropped.recycle()
+                val parsed = OcrValueParser.extractPrimaryRideValue(lines)
+                    ?: OcrValueParser.parseRideValue(rawText)
+                testRawText = rawText.ifBlank { "Nenhum texto encontrado." }
+                testValueText = parsed.valueInCents?.let(::formatMoney)
+                testError = if (rawText.isBlank()) {
+                    "Nao consegui ler texto nessa area."
+                } else if (!parsed.success) {
+                    "Texto encontrado, mas nenhum valor foi identificado."
+                } else {
+                    null
+                }
+                isTesting = false
+            },
+            onError = { error ->
+                cropped.recycle()
+                testError = error.message ?: "Erro ao testar OCR."
+                isTesting = false
+            },
+        )
+    }
+
+    Text("Ajuste a area que cobre o valor da corrida. A imagem abaixo usa a ultima captura temporaria quando existe.", color = appColors.textSecondary)
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .aspectRatio(referenceBitmap?.let { it.width.toFloat() / it.height.toFloat() } ?: (9f / 16f))
+            .clip(MaterialTheme.shapes.medium)
+            .background(appColors.card)
+            .onSizeChanged { boxSize = it }
+    ) {
+        referenceBitmap?.let { bitmap ->
+            Image(
+                bitmap = bitmap.asImageBitmap(),
+                contentDescription = "Ultima screenshot para calibracao OCR",
+                modifier = Modifier.fillMaxSize(),
+            )
+        } ?: Text(
+            "Sem screenshot de referencia\nUse o Modo Rua > Ler tela para gerar uma captura temporaria",
+            color = appColors.textSecondary,
+            modifier = Modifier.align(Alignment.Center).padding(18.dp),
+        )
+        if (boxSize.width > 0 && boxSize.height > 0) {
+            val rectWidth = (boxSize.width * safe.widthPercent).coerceAtLeast(1f)
+            val rectHeight = (boxSize.height * safe.heightPercent).coerceAtLeast(1f)
+            val rectX = boxSize.width * safe.xPercent
+            val rectY = boxSize.height * safe.yPercent
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(rectX.roundToInt(), rectY.roundToInt()) }
+                    .width(with(density) { rectWidth.toDp() })
+                    .height(with(density) { rectHeight.toDp() })
+                    .background(appColors.primary.copy(alpha = 0.18f))
+                    .border(2.dp, appColors.primary)
+                    .pointerInput(boxSize, safe) {
+                        detectDragGestures { change, dragAmount ->
+                            change.consume()
+                            moveBy(dragAmount.x / boxSize.width, dragAmount.y / boxSize.height)
+                        }
+                    },
+            ) {
+                OcrResizeHandle(OcrHandle.TopStart, Modifier.align(Alignment.TopStart), boxSize, ::resizeFromCorner)
+                OcrResizeHandle(OcrHandle.TopEnd, Modifier.align(Alignment.TopEnd), boxSize, ::resizeFromCorner)
+                OcrResizeHandle(OcrHandle.BottomStart, Modifier.align(Alignment.BottomStart), boxSize, ::resizeFromCorner)
+                OcrResizeHandle(OcrHandle.BottomEnd, Modifier.align(Alignment.BottomEnd), boxSize, ::resizeFromCorner)
+            }
+        }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("X: ${(safe.xPercent * 100).roundToInt()}%   Y: ${(safe.yPercent * 100).roundToInt()}%", color = appColors.textSecondary)
+        Text("Largura: ${(safe.widthPercent * 100).roundToInt()}%   Altura: ${(safe.heightPercent * 100).roundToInt()}%", color = appColors.textSecondary)
+    }
+
+    Text("Presets", fontWeight = FontWeight.Bold)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OcrPresetButton("Padrao central") { update(OcrAreaConfig.Default) }
+        OcrPresetButton("Card superior") { update(OcrAreaConfig(0.05f, 0.15f, 0.90f, 0.35f)) }
+        OcrPresetButton("Card central") { update(OcrAreaConfig(0.05f, 0.30f, 0.90f, 0.35f)) }
+        OcrPresetButton("Card inferior") { update(OcrAreaConfig(0.05f, 0.50f, 0.90f, 0.35f)) }
+        OcrPresetButton("Tela inteira") { update(OcrAreaConfig(0f, 0f, 1f, 1f)) }
+    }
+
+    Text("Ajuste fino", fontWeight = FontWeight.Bold)
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        SmallAdjustButton("←", Modifier.weight(1f)) { moveBy(-0.01f, 0f) }
+        SmallAdjustButton("↑", Modifier.weight(1f)) { moveBy(0f, -0.01f) }
+        SmallAdjustButton("↓", Modifier.weight(1f)) { moveBy(0f, 0.01f) }
+        SmallAdjustButton("→", Modifier.weight(1f)) { moveBy(0.01f, 0f) }
+    }
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        OcrPresetButton("+ largura") { resizeBy(0.01f, 0f) }
+        OcrPresetButton("- largura") { resizeBy(-0.01f, 0f) }
+        OcrPresetButton("+ altura") { resizeBy(0f, 0.01f) }
+        OcrPresetButton("- altura") { resizeBy(0f, -0.01f) }
+    }
+
+    testError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    testRawText?.let {
+        Text("Texto encontrado:", fontWeight = FontWeight.Bold)
+        Text(it, color = appColors.textSecondary, fontFamily = FontFamily.Monospace)
+    }
+    testValueText?.let {
+        Text("Valor detectado: $it", fontWeight = FontWeight.Bold, color = appColors.income)
+    }
+
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        Button(onClick = onSaveArea, modifier = Modifier.weight(1f)) {
+            Text("Salvar area", fontWeight = FontWeight.Bold)
+        }
+        OutlinedButton(onClick = ::testReading, enabled = !isTesting, modifier = Modifier.weight(1f)) {
+            Text(if (isTesting) "Testando..." else "Testar leitura")
+        }
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+        OutlinedButton(onClick = { update(OcrAreaConfig.Default) }, modifier = Modifier.weight(1f)) {
+            Text("Resetar padrao")
+        }
+        OutlinedButton(onClick = onCancel, modifier = Modifier.weight(1f)) {
+            Text("Cancelar")
+        }
+    }
+}
+
+@Composable
+private fun OcrResizeHandle(
+    handle: OcrHandle,
+    modifier: Modifier,
+    boxSize: IntSize,
+    onDrag: (OcrHandle, Float, Float) -> Unit,
+) {
+    val appColors = LocalMotoUpColors.current
+    Box(
+        modifier = modifier
+            .size(28.dp)
+            .background(appColors.primary)
+            .border(2.dp, Color.White)
+            .pointerInput(boxSize, handle) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDrag(handle, dragAmount.x / boxSize.width, dragAmount.y / boxSize.height)
+                }
+            },
+    )
+}
+
+@Composable
+private fun OcrPresetButton(text: String, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick) {
+        Text(text)
+    }
+}
+
+@Composable
+private fun SmallAdjustButton(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    OutlinedButton(onClick = onClick, modifier = modifier) {
+        Text(text, fontWeight = FontWeight.Bold)
+    }
+}
+
+private enum class OcrHandle {
+    TopStart,
+    TopEnd,
+    BottomStart,
+    BottomEnd,
+}
+
+@Composable
 private fun SwitchRow(text: String, checked: Boolean, onCheckedChange: (Boolean) -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(text, modifier = Modifier.weight(1f))
@@ -501,12 +830,13 @@ private fun <T> List<T>.removeIndex(index: Int): List<T> =
 private fun formatInput(cents: Long): String =
     if (cents <= 0L) "" else "%.2f".format(Locale.US, cents / 100.0)
 
-private enum class PreferencesSection(val title: String) {
+enum class PreferencesSection(val title: String) {
     Overview("Configuracoes"),
     Appearance("Aparencia"),
     Launches("Lancamentos"),
     QuickButtons("Botoes rapidos"),
     StreetMode("Modo Rua"),
+    OcrArea("Area de leitura OCR"),
     StreetCategories("Categorias do Modo Rua"),
     DailyGoal("Meta diaria"),
     Reports("Resumo e filtros"),

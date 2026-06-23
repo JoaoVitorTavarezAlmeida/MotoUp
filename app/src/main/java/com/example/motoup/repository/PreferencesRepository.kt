@@ -1,6 +1,7 @@
 package com.example.motoup.repository
 
 import android.content.Context
+import android.util.Log
 import com.example.motoup.model.AppPreferences
 import com.example.motoup.model.AppThemeMode
 import com.example.motoup.model.PeriodFilter
@@ -9,6 +10,8 @@ import com.example.motoup.model.QuickAmountButton
 import com.example.motoup.model.QuickAmountType
 import com.example.motoup.model.defaultPeriodFilter
 import com.example.motoup.model.defaultQuickAmountButtons
+import com.example.motoup.ocr.OcrAreaConfig
+import com.example.motoup.ocr.OcrSettingsManager
 
 class PreferencesRepository(context: Context) {
     private val preferences = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -35,10 +38,19 @@ class PreferencesRepository(context: Context) {
             streetModeDefaultIncomeCategoryId = loadLongOrNull(KEY_STREET_DEFAULT_INCOME_CATEGORY),
             streetModeExpenseCategoryIds = loadLongSet(KEY_STREET_EXPENSE_CATEGORIES),
             streetModeDefaultExpenseCategoryId = loadLongOrNull(KEY_STREET_DEFAULT_EXPENSE_CATEGORY),
+            ocrManualEnabled = preferences.getBoolean(OcrSettingsManager.KEY_MANUAL_OCR_ENABLED, true),
+            ocrAutoTriggerEnabled = preferences.getBoolean(OcrSettingsManager.KEY_AUTO_TRIGGER_OCR_ENABLED, false),
+            ocrQuickTileEnabled = preferences.getBoolean(OcrSettingsManager.KEY_QUICK_TILE_OCR_ENABLED, false),
+            ocrKeepCaptureSessionActive = preferences.getBoolean(OcrSettingsManager.KEY_KEEP_CAPTURE_SESSION_ACTIVE, false),
+            ocrAreaConfig = OcrAreaConfig.load(preferencesContext),
             periodFilter = loadPeriodFilter(),
         )
 
     fun savePreferences(appPreferences: AppPreferences) {
+        logOcrSettingChange(OcrSettingsManager.KEY_MANUAL_OCR_ENABLED, appPreferences.ocrManualEnabled, "Configuracao OCR manual")
+        logOcrSettingChange(OcrSettingsManager.KEY_AUTO_TRIGGER_OCR_ENABLED, appPreferences.ocrAutoTriggerEnabled, "Configuracao OCR por gatilho")
+        logOcrSettingChange(OcrSettingsManager.KEY_QUICK_TILE_OCR_ENABLED, appPreferences.ocrQuickTileEnabled, "Configuracao Quick Tile")
+        logOcrSettingChange(OcrSettingsManager.KEY_KEEP_CAPTURE_SESSION_ACTIVE, appPreferences.ocrKeepCaptureSessionActive, "Configuracao manter sessao")
         preferences.edit()
             .putBoolean(KEY_DAILY_GOAL_ENABLED, appPreferences.dailyGoalEnabled)
             .putLong(KEY_DAILY_GOAL_CENTS, appPreferences.dailyGoalCents)
@@ -56,6 +68,14 @@ class PreferencesRepository(context: Context) {
             .putLong(KEY_STREET_DEFAULT_INCOME_CATEGORY, appPreferences.streetModeDefaultIncomeCategoryId ?: 0L)
             .putString(KEY_STREET_EXPENSE_CATEGORIES, encodeLongSet(appPreferences.streetModeExpenseCategoryIds))
             .putLong(KEY_STREET_DEFAULT_EXPENSE_CATEGORY, appPreferences.streetModeDefaultExpenseCategoryId ?: 0L)
+            .putBoolean(OcrSettingsManager.KEY_MANUAL_OCR_ENABLED, appPreferences.ocrManualEnabled)
+            .putBoolean(OcrSettingsManager.KEY_AUTO_TRIGGER_OCR_ENABLED, appPreferences.ocrAutoTriggerEnabled)
+            .putBoolean(OcrSettingsManager.KEY_QUICK_TILE_OCR_ENABLED, appPreferences.ocrQuickTileEnabled)
+            .putBoolean(OcrSettingsManager.KEY_KEEP_CAPTURE_SESSION_ACTIVE, appPreferences.ocrKeepCaptureSessionActive)
+            .putFloat(OcrAreaConfig.KEY_X, appPreferences.ocrAreaConfig.sanitize().xPercent)
+            .putFloat(OcrAreaConfig.KEY_Y, appPreferences.ocrAreaConfig.sanitize().yPercent)
+            .putFloat(OcrAreaConfig.KEY_WIDTH, appPreferences.ocrAreaConfig.sanitize().widthPercent)
+            .putFloat(OcrAreaConfig.KEY_HEIGHT, appPreferences.ocrAreaConfig.sanitize().heightPercent)
             .putString(KEY_REPORT_PERIOD, appPreferences.periodFilter.type.name)
             .putLong(KEY_REPORT_START_DATE, appPreferences.periodFilter.startDate)
             .putLong(KEY_REPORT_END_DATE, appPreferences.periodFilter.endDate)
@@ -85,6 +105,8 @@ class PreferencesRepository(context: Context) {
         private const val KEY_REPORT_END_DATE = "report_end_date"
         private val DEFAULT_WEEK_DAYS = setOf("1", "2", "3", "4", "5", "6", "7")
     }
+
+    private val preferencesContext = context.applicationContext
 
     private fun loadThemeMode(): AppThemeMode {
         val stored = preferences.getString(KEY_THEME_MODE, AppThemeMode.DARK.name)
@@ -143,4 +165,10 @@ class PreferencesRepository(context: Context) {
 
     private fun loadLongOrNull(key: String): Long? =
         preferences.getLong(key, 0L).takeIf { it > 0L }
+
+    private fun logOcrSettingChange(key: String, next: Boolean, label: String) {
+        if (preferences.getBoolean(key, false) != next) {
+            Log.d("MotoUpOCR", "$label ativada/desativada: $next")
+        }
+    }
 }
